@@ -35,6 +35,8 @@
     .sug li::before { content: none; }
     .sug li small { display: block; color: #64748b; font-size: .72rem; }
     .sug li.on, .sug li:hover { background: #e0ecff; }
+    .sug li.grp { position: sticky; top: -4px; background: #081e42; color: #fde047; font-weight: 700; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; padding: 6px 10px; border-radius: 6px; cursor: default; z-index: 1; }
+    .sug li.grp:hover { background: #081e42; }
     .sug li.none { color: #64748b; cursor: default; }
     .btn { border: 0; background: #fde047; color: #081e42; font-weight: 700; padding: 10px 16px; border-radius: 12px; cursor: pointer; font-family: inherit; font-size: .88rem; }
     .btn.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); }
@@ -1017,10 +1019,11 @@
       }
       function place(inp) {
         var b = inp.getBoundingClientRect(), vh = window.innerHeight, below = vh - b.bottom - 10, above = b.top - 10;
-        var up = below < 180 && above > below;
-        sug.style.left = Math.max(8, b.left) + 'px';
-        sug.style.width = Math.min(Math.max(b.width, 240), window.innerWidth - 16) + 'px';
-        var h = Math.min(260, up ? above : below);
+        var up = above > below;
+        var w = Math.min(Math.max(b.width, 260), window.innerWidth - 16);
+        sug.style.width = w + 'px';
+        sug.style.left = Math.max(8, Math.min(b.left, window.innerWidth - w - 8)) + 'px';   // never run off the right edge
+        var h = Math.min(Math.round(window.innerHeight * 0.6), up ? above : below);
         sug.style.maxHeight = h + 'px';
         if (up) { sug.style.top = 'auto'; sug.style.bottom = (vh - b.top + 4) + 'px'; }
         else { sug.style.bottom = 'auto'; sug.style.top = (b.bottom + 4) + 'px'; }
@@ -1031,7 +1034,14 @@
         items = matches(sel && q === roomLabel(sel) ? '' : q);
         hi = 0;
         sug.innerHTML = items.length ? '' : '<li class="none">No match. Try another word.</li>';
+        var lastG = null;
         items.forEach(function (r, i) {
+          var g = r.bk === 'campus' ? 'Campus grounds' : BLD[r.bk].name;
+          if (g !== lastG) {   // building heading so the whole list is easy to scan
+            lastG = g;
+            var n = items.filter(function (x) { return (x.bk === 'campus' ? 'Campus grounds' : BLD[x.bk].name) === g; }).length;
+            var h = document.createElement('li'); h.className = 'grp'; h.textContent = g + ' (' + n + ')'; sug.appendChild(h);
+          }
           var li = document.createElement('li'); if (i === 0) li.className = 'on';
           li.innerHTML = '<b></b><small></small>';
           li.firstChild.textContent = r.name;
@@ -1047,7 +1057,7 @@
         setSel(cur, r.key); close();
         if ($('from').value && $('to').value) showRoute();
       }
-      function mark() { Array.prototype.forEach.call(sug.children, function (li, i) { li.classList.toggle('on', i === hi); }); var on = sug.children[hi]; if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); }
+      function mark() { var rows = sug.querySelectorAll('li[data-i]'); Array.prototype.forEach.call(rows, function (li, i) { li.classList.toggle('on', i === hi); }); var on = rows[hi]; if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); }
       ['from', 'to'].forEach(function (id) {
         var inp = $(id + '-q');
         inp.addEventListener('focus', function () { cur = id; inp.select(); paint(); });
@@ -1065,7 +1075,7 @@
           }, 120);
         });
       });
-      sug.addEventListener('mousedown', function (e) { e.preventDefault(); });   // keep the input focused
+      sug.addEventListener('mousedown', function (e) { if (e.target.closest('li')) e.preventDefault(); });   // keep the input focused (scrollbar still works)
       sug.addEventListener('click', function (e) { var li = e.target.closest('li[data-i]'); if (li) pick(parseInt(li.getAttribute('data-i'), 10)); });
       window.addEventListener('resize', function () { if (cur) place($(cur + '-q')); });
     })();
