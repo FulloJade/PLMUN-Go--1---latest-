@@ -1028,7 +1028,7 @@
       function paint() {
         var inp = $(cur + '-q'), q = inp.value;
         var sel = L.BY_KEY[$(cur).value];
-        items = matches(sel && q === roomLabel(sel) ? '' : q).slice(0, 40);
+        items = matches(sel && q === roomLabel(sel) ? '' : q);
         hi = 0;
         sug.innerHTML = items.length ? '' : '<li class="none">No match. Try another word.</li>';
         items.forEach(function (r, i) {
