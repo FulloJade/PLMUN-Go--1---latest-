@@ -5015,11 +5015,12 @@ body.campuslife-page {
   border: none;
   background: transparent;
   cursor: pointer;
-  font-size: 1.1rem;
-  line-height: 1;
-  padding: 6px 7px;
+  color: #081e42;
+  line-height: 0;
+  padding: 7px;
   border-radius: 50%;
 }
+.mic-btn svg { display: block; }
 
 .ai-search-bar.has-mic input {
   padding-right: 145px !important;   /* room for mic + clear + send */
@@ -5029,6 +5030,7 @@ body.campuslife-page {
 
 .mic-btn.listening {
   background: #fee2e2;
+  color: #dc2626;
   animation: micPulse 1.1s ease-in-out infinite;
 }
 
