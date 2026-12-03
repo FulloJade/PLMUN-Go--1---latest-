@@ -5181,19 +5181,21 @@ body.campuslife-page {
 .privacy-card .privacy-date { color: #64748b; font-size: 0.9rem; }
 @media (max-width: 600px) { .privacy-card { padding: 22px 18px; } }
 
-/* Fit all 3 "On this page" chips on a single mobile row without clipping */
+/* Fit all 3 "On this page" chips on a single mobile row without clipping (About & Campus Life) */
 @media (max-width: 600px) {
-  body.about-page .page-chips {
+  body.about-page .page-chips,
+  body.campuslife-page .page-chips {
     justify-content: space-between;
     gap: 6px;
     padding: 8px 0;
     overflow-x: visible;
   }
 
-  body.about-page .page-chips button {
+  body.about-page .page-chips button,
+  body.campuslife-page .page-chips button {
     flex: 1 1 auto;
     padding: 7px 8px;
-    font-size: clamp(0.7rem, 3vw, 0.8rem);
+    font-size: clamp(0.68rem, 2.9vw, 0.78rem);
     text-align: center;
   }
 }
