@@ -70,6 +70,7 @@
   <div class="chips" id="floors"></div>
 
   <div id="info"></div>
+  <ul class="sug" id="sug" hidden></ul>
 
   <div class="panel" id="panel">
     <div class="grab" id="grab"><span>🧭 Show a route</span><small id="gstate">tap to close</small></div>
@@ -79,7 +80,7 @@
         <div class="combo"><input id="to-q" type="text" placeholder="To: where to?" autocomplete="off" aria-label="To"></div>
         <select id="from"></select><select id="to"></select>
       </div>
-      <ul class="sug" id="sug" hidden></ul>
+      
       <label style="display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px"><input type="checkbox" id="stepfree"> <span>&#9855; Step-free route (for persons with disabilities)<br><small style="opacity:.8">The elevator is only for persons with disabilities, faculty and staff, and authorized guests. Students who do not need it should use the stairs.</small></span></label>
       <div class="row"><button class="btn" id="go">Show route</button><button class="btn ghost" id="swap">Swap</button><button class="btn ghost" id="clear">Clear</button></div>
       <ol id="steps"></ol>
@@ -1018,15 +1019,27 @@
         });
       }
       function place(inp) {
-        var b = inp.getBoundingClientRect(), vh = window.innerHeight, below = vh - b.bottom - 10, above = b.top - 10;
-        var up = above > below;
-        var w = Math.min(Math.max(b.width, 260), window.innerWidth - 16);
+        var vv = window.visualViewport;
+        var vh = vv ? vv.height : window.innerHeight;
+        var vw = vv ? vv.width : window.innerWidth;
+        var vTop = vv ? vv.offsetTop : 0;
+        var b = inp.getBoundingClientRect();
+        var topSafe = vTop + 56;
+        var below = (vTop + vh) - b.bottom - 10;
+        var above = b.top - topSafe - 8;
+        var up = above >= below || below < 130;
+        var w = Math.min(Math.max(b.width, 280), vw - 16);
         sug.style.width = w + 'px';
-        sug.style.left = Math.max(8, Math.min(b.left, window.innerWidth - w - 8)) + 'px';   // never run off the right edge
-        var h = Math.min(Math.round(window.innerHeight * 0.6), up ? above : below);
+        sug.style.left = Math.max(8, Math.min(b.left, vw - w - 8)) + 'px';
+        var h = Math.max(120, Math.min(Math.round(vh * 0.55), up ? above : below));
         sug.style.maxHeight = h + 'px';
-        if (up) { sug.style.top = 'auto'; sug.style.bottom = (vh - b.top + 4) + 'px'; }
-        else { sug.style.bottom = 'auto'; sug.style.top = (b.bottom + 4) + 'px'; }
+        if (up) {
+          sug.style.top = 'auto';
+          sug.style.bottom = (window.innerHeight - b.top + 4) + 'px';
+        } else {
+          sug.style.bottom = 'auto';
+          sug.style.top = (b.bottom + 4) + 'px';
+        }
       }
       function paint() {
         var inp = $(cur + '-q'), q = inp.value;
@@ -1060,7 +1073,13 @@
       function mark() { var rows = sug.querySelectorAll('li[data-i]'); Array.prototype.forEach.call(rows, function (li, i) { li.classList.toggle('on', i === hi); }); var on = rows[hi]; if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); }
       ['from', 'to'].forEach(function (id) {
         var inp = $(id + '-q');
-        inp.addEventListener('focus', function () { cur = id; inp.select(); paint(); });
+        inp.addEventListener('focus', function () {
+          $('info').style.display = 'none';
+          cur = id;
+          inp.select();
+          paint();
+          setTimeout(function () { if (cur === id) place(inp); }, 250);
+        });
         inp.addEventListener('input', function () { cur = id; if (!inp.value) $(id).value = ''; paint(); });
         inp.addEventListener('keydown', function (e) {
           if (e.key === 'ArrowDown') { e.preventDefault(); if (hi < items.length - 1) { hi++; mark(); } }
@@ -1077,7 +1096,12 @@
       });
       sug.addEventListener('mousedown', function (e) { if (e.target.closest('li')) e.preventDefault(); });   // keep the input focused (scrollbar still works)
       sug.addEventListener('click', function (e) { var li = e.target.closest('li[data-i]'); if (li) pick(parseInt(li.getAttribute('data-i'), 10)); });
-      window.addEventListener('resize', function () { if (cur) place($(cur + '-q')); });
+      function reposition() { if (cur) place($(cur + '-q')); }
+      window.addEventListener('resize', reposition);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', reposition);
+        window.visualViewport.addEventListener('scroll', reposition);
+      }
     })();
 
     function showRoute() {
