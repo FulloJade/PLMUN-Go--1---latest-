@@ -5180,3 +5180,20 @@ body.campuslife-page {
 .privacy-card ul { padding-left: 20px; }
 .privacy-card .privacy-date { color: #64748b; font-size: 0.9rem; }
 @media (max-width: 600px) { .privacy-card { padding: 22px 18px; } }
+
+/* Fit all 3 "On this page" chips on a single mobile row without clipping */
+@media (max-width: 600px) {
+  body.about-page .page-chips {
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 0;
+    overflow-x: visible;
+  }
+
+  body.about-page .page-chips button {
+    flex: 1 1 auto;
+    padding: 7px 8px;
+    font-size: clamp(0.7rem, 3vw, 0.8rem);
+    text-align: center;
+  }
+}
