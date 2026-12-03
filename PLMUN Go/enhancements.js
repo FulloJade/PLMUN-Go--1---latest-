@@ -227,7 +227,7 @@
     /* ================= 3. VOICE INPUT ================= */
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SR && bar) {
-      var mic = el('button', 'mic-btn', '🎤');
+      var mic = el('button', 'mic-btn', '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 14a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 14z"/><path d="M18 10.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9.5a1 1 0 1 0 0 2h5a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 10.5z"/></svg>');
       mic.type = 'button'; mic.title = 'Speak your question'; mic.setAttribute('aria-label', 'Speak your question');
       var anchor = clear || send;
       bar.insertBefore(mic, anchor);
@@ -241,7 +241,7 @@
         rec.lang = 'en-PH';
         rec.interimResults = false;
         rec.maxAlternatives = 1;
-        rec.onstart = function () { listening = true; mic.classList.add('listening'); showNote('🎤 Listening… speak now'); };
+        rec.onstart = function () { listening = true; mic.classList.add('listening'); showNote('Listening… speak now'); };
         rec.onresult = function (ev) {
           var text = ev.results[0][0].transcript;
           input.value = text;
