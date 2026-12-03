@@ -38,6 +38,10 @@
     .sug li.grp { position: sticky; top: -4px; background: #081e42; color: #fde047; font-weight: 700; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; padding: 6px 10px; border-radius: 6px; cursor: default; z-index: 1; }
     .sug li.grp:hover { background: #081e42; }
     .sug li.none { color: #64748b; cursor: default; }
+    .sug li.search-bar { position: sticky; top: -4px; background: #f1f5f9; padding: 6px; margin-bottom: 4px; border-bottom: 1px solid #cbd5e1; z-index: 2; cursor: pointer; }
+    .sug li.search-bar:hover { background: #e2e8f0; }
+    .sug li.search-bar .search-trigger { display: block; width: 100%; padding: 8px 10px; background: #fff; border: 1px solid #94a3b8; border-radius: 8px; color: #475569; font-size: .84rem; text-align: left; }
+    .sug li.grp { top: 44px; }
     .btn { border: 0; background: #fde047; color: #081e42; font-weight: 700; padding: 10px 16px; border-radius: 12px; cursor: pointer; font-family: inherit; font-size: .88rem; }
     .btn.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); }
     ol { margin: 6px 0 0; padding: 0; list-style: none; counter-reset: s; }
@@ -1008,8 +1012,10 @@
       var r = L.BY_KEY[key];
       $(id + '-q').value = r ? roomLabel(r) : '';
     }
-    (function combos() {
+(function combos() {
       var sug = $('sug'), cur = null, items = [], hi = 0;
+      var isMobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 900;
+
       function plain(t) { return String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
       function matches(q) {
         var words = plain(q).split(' ').filter(Boolean);
@@ -1017,6 +1023,16 @@
           var hay = plain(r.name + ' ' + (r.bk === 'campus' ? 'campus grounds' : BLD[r.bk].name + ' ' + r.floor + 'f floor ' + (L.ORD[r.floor] || '')));
           return words.every(function (w) { return hay.indexOf(w) !== -1; });
         });
+      }
+      function setReadOnlyMobile(inp, locked) {
+        if (!isMobile) return;
+        if (locked) {
+          inp.setAttribute('readonly', 'readonly');
+          inp.setAttribute('inputmode', 'none');
+        } else {
+          inp.removeAttribute('readonly');
+          inp.removeAttribute('inputmode');
+        }
       }
       function place(inp) {
         var vv = window.visualViewport;
@@ -1031,7 +1047,8 @@
         var w = Math.min(Math.max(b.width, 280), vw - 16);
         sug.style.width = w + 'px';
         sug.style.left = Math.max(8, Math.min(b.left, vw - w - 8)) + 'px';
-        var h = Math.max(120, Math.min(Math.round(vh * 0.55), up ? above : below));
+        var space = up ? above : below;
+        var h = Math.max(80, Math.min(Math.round(vh * 0.55), space));
         sug.style.maxHeight = h + 'px';
         if (up) {
           sug.style.top = 'auto';
@@ -1046,39 +1063,79 @@
         var sel = L.BY_KEY[$(cur).value];
         items = matches(sel && q === roomLabel(sel) ? '' : q);
         hi = 0;
-        sug.innerHTML = items.length ? '' : '<li class="none">No match. Try another word.</li>';
-        var lastG = null;
-        items.forEach(function (r, i) {
-          var g = r.bk === 'campus' ? 'Campus grounds' : BLD[r.bk].name;
-          if (g !== lastG) {   // building heading so the whole list is easy to scan
-            lastG = g;
-            var n = items.filter(function (x) { return (x.bk === 'campus' ? 'Campus grounds' : BLD[x.bk].name) === g; }).length;
-            var h = document.createElement('li'); h.className = 'grp'; h.textContent = g + ' (' + n + ')'; sug.appendChild(h);
-          }
-          var li = document.createElement('li'); if (i === 0) li.className = 'on';
-          li.innerHTML = '<b></b><small></small>';
-          li.firstChild.textContent = r.name;
-          li.lastChild.textContent = (r.bk === 'campus' ? 'Campus grounds' : BLD[r.bk].name + ' · ' + L.ORD[r.floor] + ' floor');
-          li.setAttribute('data-i', i);
-          sug.appendChild(li);
-        });
+        sug.innerHTML = '';
+
+        // On mobile, show a tap-to-search bar at the top when the keyboard isn't open yet
+        if (isMobile && inp.hasAttribute('readonly')) {
+          var sb = document.createElement('li');
+          sb.className = 'search-bar';
+          sb.innerHTML = '<span class="search-trigger">🔍 Tap here to type &amp; search...</span>';
+          sb.addEventListener('click', function (e) {
+            e.stopPropagation();
+            setReadOnlyMobile(inp, false);
+            inp.value = '';
+            inp.focus();
+            paint();
+          });
+          sug.appendChild(sb);
+        }
+
+        if (!items.length) {
+          var none = document.createElement('li');
+          none.className = 'none';
+          none.textContent = 'No match. Try another word.';
+          sug.appendChild(none);
+        } else {
+          var lastG = null;
+          items.forEach(function (r, i) {
+            var g = r.bk === 'campus' ? 'Campus grounds' : BLD[r.bk].name;
+            if (g !== lastG) {
+              lastG = g;
+              var n = items.filter(function (x) { return (x.bk === 'campus' ? 'Campus grounds' : BLD[x.bk].name) === g; }).length;
+              var h = document.createElement('li'); h.className = 'grp'; h.textContent = g + ' (' + n + ')'; sug.appendChild(h);
+            }
+            var li = document.createElement('li'); if (i === 0) li.className = 'on';
+            li.innerHTML = '<b></b><small></small>';
+            li.firstChild.textContent = r.name;
+            li.lastChild.textContent = (r.bk === 'campus' ? 'Campus grounds' : BLD[r.bk].name + ' · ' + L.ORD[r.floor] + ' floor');
+            li.setAttribute('data-i', i);
+            sug.appendChild(li);
+          });
+        }
         place(inp); sug.hidden = false;
       }
-      function close() { sug.hidden = true; cur = null; }
+      function close() {
+        if (cur) setReadOnlyMobile($(cur + '-q'), true);
+        sug.hidden = true;
+        cur = null;
+      }
       function pick(i) {
         var r = items[i]; if (!r || !cur) return;
-        setSel(cur, r.key); close();
+        var activeInp = $(cur + '-q');
+        setSel(cur, r.key);
+        close();
+        activeInp.blur();
         if ($('from').value && $('to').value) showRoute();
       }
       function mark() { var rows = sug.querySelectorAll('li[data-i]'); Array.prototype.forEach.call(rows, function (li, i) { li.classList.toggle('on', i === hi); }); var on = rows[hi]; if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); }
+
       ['from', 'to'].forEach(function (id) {
         var inp = $(id + '-q');
+        setReadOnlyMobile(inp, true);
+
         inp.addEventListener('focus', function () {
           $('info').style.display = 'none';
           cur = id;
-          inp.select();
+          if (!inp.hasAttribute('readonly')) inp.select();
           paint();
           setTimeout(function () { if (cur === id) place(inp); }, 250);
+        });
+        inp.addEventListener('click', function () {
+          if (cur !== id || sug.hidden) {
+            $('info').style.display = 'none';
+            cur = id;
+            paint();
+          }
         });
         inp.addEventListener('input', function () { cur = id; if (!inp.value) $(id).value = ''; paint(); });
         inp.addEventListener('keydown', function (e) {
@@ -1088,13 +1145,22 @@
           else if (e.key === 'Escape') { close(); inp.blur(); }
         });
         inp.addEventListener('blur', function () {
-          setTimeout(function () { // put the chosen room's name back if the typed text was not picked
+          setTimeout(function () {
             var r = L.BY_KEY[$(id).value]; inp.value = r ? roomLabel(r) : '';
+            setReadOnlyMobile(inp, true);
             if (cur === id) close();
-          }, 120);
+          }, 150);
         });
       });
-      sug.addEventListener('mousedown', function (e) { if (e.target.closest('li')) e.preventDefault(); });   // keep the input focused (scrollbar still works)
+
+      // Close dropdown if the user taps outside the inputs or dropdown on mobile
+      document.addEventListener('pointerdown', function (e) {
+        if (!cur || sug.hidden) return;
+        if (sug.contains(e.target) || e.target === $('from-q') || e.target === $('to-q')) return;
+        close();
+      });
+
+      sug.addEventListener('mousedown', function (e) { if (e.target.closest('li')) e.preventDefault(); });
       sug.addEventListener('click', function (e) { var li = e.target.closest('li[data-i]'); if (li) pick(parseInt(li.getAttribute('data-i'), 10)); });
       function reposition() { if (cur) place($(cur + '-q')); }
       window.addEventListener('resize', reposition);
