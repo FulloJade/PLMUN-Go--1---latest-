@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://plmun-go.plmungo081028.workers.dev/sitemap.xml
