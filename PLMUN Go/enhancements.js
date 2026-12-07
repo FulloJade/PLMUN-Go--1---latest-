@@ -228,6 +228,7 @@
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     var inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|Snapchat|; wv\)|WebView/i.test(navigator.userAgent);
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isIOSChrome = isIOS && /CriOS/i.test(navigator.userAgent);
     var isMobile = isIOS || /Android|Mobi/i.test(navigator.userAgent);
 
     if (bar) {
@@ -281,10 +282,21 @@
 
         var startWatchdog = setTimeout(function () {
           if (rec === instance && !listening && !gotText) {
-            cleanupRec(true);
-            showNote('Mic did not wake up on iPhone. Tap the mic again.');
+            listening = false;
+            rec = null;
+            mic.classList.remove('listening');
+            if (isIOS) {
+              input.focus();
+              showNote(
+                isIOSChrome
+                  ? 'Chrome on iPhone limits web mic — tap the mic icon on your iPhone keyboard (bottom right) to speak, or open PLMUN Go in Safari.'
+                  : 'Safari mic locked — tap the mic icon on your iPhone keyboard to speak.'
+              );
+            } else {
+              showNote('Mic did not wake up. Tap the mic again.');
+            }
           }
-        }, 2500);
+        }, 1200);
 
         instance.onstart = function () {
           if (rec !== instance) return;
