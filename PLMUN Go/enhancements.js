@@ -245,7 +245,7 @@
         return 'Voice search is not supported by this browser. Use Chrome or Edge, or type your question.';
       }
 
-      function cleanupRec() {
+      function cleanupRec(skipStop) {
         clearTimeout(listenTimer);
         clearTimeout(silenceTimer);
         listening = false;
@@ -254,7 +254,10 @@
           var old = rec;
           rec = null;
           old.onstart = old.onresult = old.onerror = old.onend = old.onspeechend = null;
-          try { old.stop(); } catch (e) { }
+          // On iOS, calling stop()/abort() after dictation finishes wedges Safari's speech service
+          if (!skipStop && !isIOS) {
+            try { old.stop(); } catch (e) { }
+          }
         }
       }
 
@@ -262,7 +265,7 @@
         var finalQuery = (text || '').trim();
         if (!finalQuery || gotText) return;
         gotText = true;
-        cleanupRec();
+        cleanupRec(true);
         input.value = finalQuery;
         hideNote();
         send.click();
@@ -327,7 +330,7 @@
         };
 
         instance.onspeechend = function () {
-          if (rec !== instance) return;
+          if (rec !== instance || isIOS) return;
           try { instance.stop(); } catch (e) { }
         };
 
@@ -335,7 +338,7 @@
           if (rec !== instance) return;
           clearTimeout(startWatchdog);
           var e = ev.error, captured = liveText, msg;
-          cleanupRec();
+          cleanupRec(true);
           if (gotText) return;
           if (captured.trim()) { submitVoice(captured); return; }
           if (e === 'aborted') { hideNote(); return; }
@@ -352,7 +355,7 @@
           if (rec !== instance) return;
           clearTimeout(startWatchdog);
           var captured = liveText;
-          cleanupRec();
+          cleanupRec(true);
           if (!gotText && captured.trim()) submitVoice(captured);
           else if (!gotText) hideNote();
         };
@@ -381,7 +384,10 @@
 
         if (listening || rec) {
           var captured = liveText;
-          cleanupRec();
+          if (isIOS && rec) {
+            try { rec.stop(); } catch (err) { }
+          }
+          cleanupRec(true);
           if (captured.trim()) submitVoice(captured);
           else hideNote();
           return;
