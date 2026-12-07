@@ -380,20 +380,7 @@
         cleanupRec(true);
         gotText = false;
         liveText = '';
-
-        // On iOS, wake up the hardware audio session via getUserMedia before starting webkitSpeechRecognition
-        if (isIOS && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          navigator.mediaDevices.getUserMedia({ audio: true })
-            .then(function (stream) {
-              stream.getTracks().forEach(function (track) { track.stop(); });
-              launchRecognition();
-            })
-            .catch(function () {
-              launchRecognition();
-            });
-        } else {
-          launchRecognition();
-        }
+        launchRecognition();
       }
 
       // Reset mic cleanly if user switches apps or locks screen on mobile
