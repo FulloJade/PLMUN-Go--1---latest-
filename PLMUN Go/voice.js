@@ -48,8 +48,9 @@
     var parts = chunks(clean(text));
     if (!parts.length) { if (opts.onend) opts.onend(); return false; }
     var my = ++token; active = true;
-    try { synth.cancel(); } catch (e) { }
-    setTimeout(function () {
+    var busy = false;
+    try { busy = !!(synth.speaking || synth.pending); synth.cancel(); } catch (e) { }
+    function go() {
       if (my !== token) return;
       try { if (synth.paused) synth.resume(); } catch (e) { }
       var i = 0;
@@ -68,7 +69,9 @@
         };
         try { synth.speak(u); } catch (e) { active = false; if (opts.onerror) opts.onerror('failed'); }
       })();
-    }, 80);
+    }
+    /* iPhone needs speak() inside the tap itself, so start at once; only wait when we just cancelled something (Chrome/Android bug) */
+    if (busy) setTimeout(go, 80); else go();
     return true;
   }
   /* iPhone/Safari only lets speech start after a touch: the first touch "unlocks" it silently */
@@ -76,7 +79,6 @@
     if (!ok || unlocked) return; unlocked = true;
     try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch (e) { }
   }
-  ['touchend', 'click', 'keydown'].forEach(function (ev) { document.addEventListener(ev, unlock, { once: true, passive: true }); });
   window.addEventListener('pagehide', stop);
 
   window.PLMunVoice = { supported: ok, speak: speak, stop: stop, unlock: unlock, speaking: function () { return active; } };

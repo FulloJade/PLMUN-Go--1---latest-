@@ -378,8 +378,9 @@ document.addEventListener('DOMContentLoaded', () => {
     readAloudBtn.addEventListener('click', () => {
       const V = window.PLMunVoice;
       if (!V || !V.supported) {
-        readAloudBtn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> Voice not supported here';
-        setTimeout(resetBtnUI, 2500);
+        const inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|Snapchat|; wv\)/i.test(navigator.userAgent) || /Messenger/i.test(document.referrer);
+        readAloudBtn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> ' + (inApp ? 'Open in Chrome or Safari to hear this' : 'Voice not supported here');
+        setTimeout(resetBtnUI, 4000);
         return;
       }
       // Speaking now -> Stop (pause/resume does not work on many phones)

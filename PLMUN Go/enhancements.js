@@ -234,25 +234,31 @@
       var anchor = clear || send;
       bar.insertBefore(mic, anchor);
       bar.classList.add('has-mic');
-      var rec = null, listening = false, gotText = false, langs = ['en-PH', 'en-US'], langIdx = 0;
+      var rec = null, listening = false, gotText = false, listenTimer = null, langs = ['en-PH', 'en-US'], langIdx = 0;
 
       function unsupportedMsg() {
         if (inApp) return 'Voice search does not work inside this app. Open PLMUN Go in Chrome (Android) or Safari (iPhone), or type your question.';
         if (isIOS) return 'Voice search needs Safari on iPhone, with Siri & Dictation turned on in Settings. Or type your question.';
         return 'Voice search is not supported by this browser. Use Chrome or Edge, or type your question.';
       }
+      function finish() { listening = false; mic.classList.remove('listening'); clearTimeout(listenTimer); }
       function start() {
+        try { if (rec) { rec.onend = rec.onerror = rec.onresult = null; rec.abort(); } } catch (e) { }
         rec = new SR();
         rec.lang = langs[langIdx];
         rec.continuous = false;
         rec.interimResults = false;
         rec.maxAlternatives = 1;
         gotText = false;
-        rec.onstart = function () { listening = true; mic.classList.add('listening'); showNote('Listening… speak now'); };
+        rec.onstart = function () {
+          listening = true; mic.classList.add('listening'); showNote('Listening… speak now');
+          clearTimeout(listenTimer);
+          listenTimer = setTimeout(function () { if (listening && !gotText) { try { rec.abort(); } catch (e) { } finish(); showNote('I did not hear anything. Tap the mic and speak again.'); } }, 9000);
+        };
         rec.onresult = function (ev) {
           var r = ev.results[ev.results.length - 1], text = r && r[0] ? r[0].transcript : '';
           if (!text) return;
-          gotText = true;
+          gotText = true; finish();
           input.value = text;
           hideNote();
           send.click();
@@ -269,15 +275,15 @@
           else msg = 'Sorry, I did not catch that. Try again, or type your question.';
           showNote(msg);
         };
-        rec.onend = function () { listening = false; mic.classList.remove('listening'); };
+        rec.onend = finish;
         try { rec.start(); }
         catch (e) { listening = false; mic.classList.remove('listening'); showNote('Could not start the microphone. Try again.'); }
       }
 
       mic.addEventListener('click', function () {
         if (!SR) { showNote(unsupportedMsg()); return; }
-        if (listening && rec) { try { rec.stop(); } catch (e) { } return; }
-        if (window.PLMunVoice) window.PLMunVoice.stop(); else if (window.speechSynthesis) window.speechSynthesis.cancel();   // stop talking before listening
+        if (listening && rec) { try { rec.stop(); } catch (e) { } finish(); return; }
+        if (window.PLMunVoice && window.PLMunVoice.speaking()) window.PLMunVoice.stop();   // stop talking before listening
         langIdx = 0;
         start();
       });
