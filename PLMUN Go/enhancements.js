@@ -271,14 +271,9 @@
         send.click();
       }
 
-      function start() {
-        cleanupRec();
-        gotText = false;
-        liveText = '';
-
+      function launchRecognition() {
         var instance = new SR();
         rec = instance;
-        // Mobile OS engines initialize faster & more reliably with en-US than en-PH
         instance.lang = isMobile ? 'en-US' : 'en-PH';
         instance.continuous = false;
         instance.interimResults = true;
@@ -286,8 +281,8 @@
 
         var startWatchdog = setTimeout(function () {
           if (rec === instance && !listening && !gotText) {
-            cleanupRec();
-            showNote('Mic did not wake up. Tap the mic again.');
+            cleanupRec(true);
+            showNote('Mic did not wake up on iPhone. Tap the mic again.');
           }
         }, 2500);
 
@@ -300,7 +295,7 @@
           listenTimer = setTimeout(function () {
             if (rec === instance && listening) {
               var captured = liveText;
-              cleanupRec();
+              cleanupRec(true);
               if (captured.trim()) submitVoice(captured);
               else showNote('I did not hear anything. Tap the mic and speak again.');
             }
@@ -342,8 +337,8 @@
           if (gotText) return;
           if (captured.trim()) { submitVoice(captured); return; }
           if (e === 'aborted') { hideNote(); return; }
-          if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in the browser address bar or in Settings, then try again.';
-          else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this phone. ' + (isIOS ? 'Turn on Siri & Dictation in Settings.' : 'Allow the browser to use the Google voice service.');
+          if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in Safari settings, then try again.';
+          else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this iPhone. Turn on Siri & Dictation in Settings.';
           else if (e === 'audio-capture') msg = 'No microphone was found.';
           else if (e === 'network') msg = 'Voice search needs an internet connection.';
           else if (e === 'no-speech') msg = 'I did not hear anything. Tap the mic and speak again.';
@@ -364,8 +359,28 @@
           instance.start();
         } catch (e) {
           clearTimeout(startWatchdog);
-          cleanupRec();
+          cleanupRec(true);
           showNote('Could not start the microphone. Tap again.');
+        }
+      }
+
+      function start() {
+        cleanupRec(true);
+        gotText = false;
+        liveText = '';
+
+        // On iOS, wake up the hardware audio session via getUserMedia before starting webkitSpeechRecognition
+        if (isIOS && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          navigator.mediaDevices.getUserMedia({ audio: true })
+            .then(function (stream) {
+              stream.getTracks().forEach(function (track) { track.stop(); });
+              launchRecognition();
+            })
+            .catch(function () {
+              launchRecognition();
+            });
+        } else {
+          launchRecognition();
         }
       }
 
