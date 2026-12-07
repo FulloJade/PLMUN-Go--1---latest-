@@ -272,7 +272,8 @@
         send.click();
       }
 
-      function launchRecognition() {
+function launchRecognition(attempt) {
+        attempt = attempt || 0;
         var instance = new SR();
         rec = instance;
         instance.lang = isMobile ? 'en-US' : 'en-PH';
@@ -280,23 +281,33 @@
         instance.interimResults = true;
         instance.maxAlternatives = 1;
 
+        // Escalating watchdog for WebKit Bug #317741 (silent hang on 2nd+ tap on iOS)
+        var delays = [600, 1100, 1800];
+        var waitMs = isIOS ? (delays[attempt] || 1800) : 2000;
+
         var startWatchdog = setTimeout(function () {
           if (rec === instance && !listening && !gotText) {
-            listening = false;
+            try { instance.abort(); } catch (e) { }
             rec = null;
+            if (isIOS && attempt < 2) {
+              showNote('Waking iPhone mic… (' + (attempt + 2) + '/3)');
+              launchRecognition(attempt + 1);
+              return;
+            }
+            listening = false;
             mic.classList.remove('listening');
             if (isIOS) {
               input.focus();
               showNote(
                 isIOSChrome
-                  ? 'Chrome on iPhone limits web mic — tap the mic icon on your iPhone keyboard (bottom right) to speak, or open PLMUN Go in Safari.'
-                  : 'Safari mic locked — tap the mic icon on your iPhone keyboard to speak.'
+                  ? 'iPhone Chrome locked web mic — tap the mic on your iPhone keyboard (bottom right) to speak, or open in Safari.'
+                  : 'iPhone mic busy — tap the mic on your iPhone keyboard (bottom right) to speak.'
               );
             } else {
               showNote('Mic did not wake up. Tap the mic again.');
             }
           }
-        }, 1200);
+        }, waitMs);
 
         instance.onstart = function () {
           if (rec !== instance) return;
@@ -349,7 +360,7 @@
           if (gotText) return;
           if (captured.trim()) { submitVoice(captured); return; }
           if (e === 'aborted') { hideNote(); return; }
-          if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in Safari settings, then try again.';
+          if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in iPhone Settings, then try again.';
           else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this iPhone. Turn on Siri & Dictation in Settings.';
           else if (e === 'audio-capture') msg = 'No microphone was found.';
           else if (e === 'network') msg = 'Voice search needs an internet connection.';
@@ -374,6 +385,13 @@
           cleanupRec(true);
           showNote('Could not start the microphone. Tap again.');
         }
+      }
+
+      function start() {
+        cleanupRec(true);
+        gotText = false;
+        liveText = '';
+        launchRecognition(0);
       }
 
       function start() {
