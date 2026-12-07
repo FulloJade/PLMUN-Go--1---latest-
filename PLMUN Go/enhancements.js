@@ -229,7 +229,13 @@
     var inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|Snapchat|; wv\)|WebView/i.test(navigator.userAgent);
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (bar) {
-      var rec = null, listening = false, gotText = false, liveText = '', listenTimer = null, lastTap = 0, langs = ['en-PH', 'en-US'], langIdx = 0;
+      var mic = el('button', 'mic-btn', '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 14a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 14z"/><path d="M18 10.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9.5a1 1 0 1 0 0 2h5a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 10.5z"/></svg>');
+      mic.type = 'button'; mic.title = 'Speak your question'; mic.setAttribute('aria-label', 'Speak your question');
+      var anchor = clear || send;
+      bar.insertBefore(mic, anchor);
+      bar.classList.add('has-mic');
+
+      var rec = null, listening = false, gotText = false, liveText = '', listenTimer = null, silenceTimer = null, lastTap = 0, langs = ['en-PH', 'en-US'], langIdx = 0;
 
       function unsupportedMsg() {
         if (inApp) return 'Voice search does not work inside this app. Open PLMUN Go in Chrome (Android) or Safari (iPhone), or type your question.';
@@ -240,6 +246,8 @@
         var finalQuery = (text || '').trim();
         if (!finalQuery || gotText) return;
         gotText = true;
+        clearTimeout(listenTimer);
+        clearTimeout(silenceTimer);
         input.value = finalQuery;
         hideNote();
         send.click();
@@ -248,13 +256,14 @@
         listening = false;
         mic.classList.remove('listening');
         clearTimeout(listenTimer);
+        clearTimeout(silenceTimer);
         if (!gotText && liveText.trim()) submitVoice(liveText);
       }
       function start() {
         try { if (rec) { rec.onend = rec.onerror = rec.onresult = null; rec.abort(); } } catch (e) { }
         rec = new SR();
         rec.lang = langs[langIdx];
-        rec.continuous = !isIOS;
+        rec.continuous = false;       // auto-stops when user finishes speaking on both PC & mobile
         rec.interimResults = true;
         rec.maxAlternatives = 1;
         gotText = false;
@@ -263,7 +272,7 @@
         rec.onstart = function () {
           listening = true;
           mic.classList.add('listening');
-          showNote('Listening… tap the mic again when done');
+          showNote('Listening… speak now');
           clearTimeout(listenTimer);
           listenTimer = setTimeout(function () {
             if (listening) {
@@ -271,7 +280,7 @@
               finish();
               if (!gotText) showNote('I did not hear anything. Tap the mic and speak again.');
             }
-          }, 12000);
+          }, 10000);
         };
 
         rec.onresult = function (ev) {
@@ -282,9 +291,17 @@
           }
           if (full.trim()) {
             liveText = full.trim();
-            input.value = liveText; // shows live speech in the search box as you talk
+            input.value = liveText;
+            clearTimeout(silenceTimer);
+            // Backup auto-submit 1.3s after user stops speaking if browser delays isFinal
+            silenceTimer = setTimeout(function () {
+              if (!gotText && liveText.trim()) {
+                try { rec.stop(); } catch (e) { }
+                finish();
+              }
+            }, 1300);
           }
-          if (isFinal && !rec.continuous) {
+          if (isFinal) {
             finish();
             submitVoice(liveText);
           }
@@ -317,7 +334,7 @@
       mic.addEventListener('click', function (e) {
         e.preventDefault();
         var now = Date.now();
-        if (now - lastTap < 350) return; // prevents double-tap bounce on mobile
+        if (now - lastTap < 350) return;
         lastTap = now;
 
         if (!SR) { showNote(unsupportedMsg()); return; }
@@ -325,8 +342,7 @@
           var captured = liveText;
           try { rec.stop(); } catch (err) { }
           finish();
-          if (captured.trim()) submitVoice(captured);
-          else showNote('I did not hear anything. Tap the mic and speak again.');
+          if (!captured.trim()) hideNote();
           return;
         }
         if (window.PLMunVoice && window.PLMunVoice.speaking()) window.PLMunVoice.stop();
