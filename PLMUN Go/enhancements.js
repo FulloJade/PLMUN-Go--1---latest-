@@ -224,7 +224,7 @@
     var clear = $('#clear-btn');
     if (clear) clear.addEventListener('click', function () { hideNote(); if (fb) fb.hidden = true; });
 
-    /* ================= 3. VOICE INPUT ================= */
+/* ================= 3. VOICE INPUT ================= */
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     var inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|Snapchat|; wv\)|WebView/i.test(navigator.userAgent);
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -255,7 +255,6 @@
           var old = rec;
           rec = null;
           old.onstart = old.onresult = old.onerror = old.onend = old.onspeechend = null;
-          // On iOS, calling stop()/abort() after dictation finishes wedges Safari's speech service
           if (!skipStop && !isIOS) {
             try { old.stop(); } catch (e) { }
           }
@@ -272,7 +271,7 @@
         send.click();
       }
 
-function launchRecognition(attempt) {
+      function launchRecognition(attempt) {
         attempt = attempt || 0;
         var instance = new SR();
         rec = instance;
@@ -281,7 +280,6 @@ function launchRecognition(attempt) {
         instance.interimResults = true;
         instance.maxAlternatives = 1;
 
-        // Escalating watchdog for WebKit Bug #317741 (silent hang on 2nd+ tap on iOS)
         var delays = [600, 1100, 1800];
         var waitMs = isIOS ? (delays[attempt] || 1800) : 2000;
 
@@ -394,14 +392,6 @@ function launchRecognition(attempt) {
         launchRecognition(0);
       }
 
-      function start() {
-        cleanupRec(true);
-        gotText = false;
-        liveText = '';
-        launchRecognition();
-      }
-
-      // Reset mic cleanly if user switches apps or locks screen on mobile
       document.addEventListener('visibilitychange', function () {
         if (document.hidden && (listening || rec)) cleanupRec();
       });
@@ -425,7 +415,6 @@ function launchRecognition(attempt) {
           return;
         }
 
-        // Stop read-aloud immediately, then start recognition synchronously inside the tap gesture
         if (window.PLMunVoice && window.PLMunVoice.speaking()) {
           window.PLMunVoice.stop();
         }
