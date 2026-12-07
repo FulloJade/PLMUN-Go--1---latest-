@@ -176,7 +176,7 @@ main {
 
 /* HERO SECTION */
 .hero {
-  background-image: url('images/plmun.png');
+  background-image: url('images/plmun.webp');
   background-size: cover;
   background-position: center;
   height: 40vh;
@@ -1570,7 +1570,7 @@ footer a:hover {
 
 /* --- Left Side: Building Image Pane --- */
 .org-image-pane {
-  background-image: url('images/Research Building.png');
+  background-image: url('images/Research Building.webp');
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -1723,7 +1723,7 @@ footer a:hover {
 
 /* Sub-nav banner header */
 .sub-nav-hero {
-  background: linear-gradient(rgba(8, 30, 66, 0.85), rgba(8, 30, 66, 0.85)), url('images/Research Building.png');
+  background: linear-gradient(rgba(8, 30, 66, 0.85), rgba(8, 30, 66, 0.85)), url('images/Research Building.webp');
   background-size: cover;
   background-position: center;
   color: #ffffff;
@@ -2797,7 +2797,7 @@ footer a:hover {
   background: 
     linear-gradient(135deg, rgba(8, 30, 66, 0.92) 0%, rgba(19, 64, 116, 0.88) 100%),
     url("images/plmunlogo.png"),
-    url("images/admin.png");
+    url("images/admin.webp");
 
   background-position: 
     center center,
@@ -3283,7 +3283,7 @@ html {
 .home-hero {
   background-image:
     linear-gradient(rgba(8, 30, 66, 0.6), rgba(8, 30, 66, 0.75)),
-    url('images/plmun.png');
+    url('images/plmun.webp');
   background-size: cover;
   background-position: center;
   min-height: 440px;
