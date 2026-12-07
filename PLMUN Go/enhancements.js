@@ -260,16 +260,36 @@
         if (!gotText && liveText.trim()) submitVoice(liveText);
       }
       function start() {
-        try { if (rec) { rec.onend = rec.onerror = rec.onresult = null; rec.abort(); } } catch (e) { }
-        rec = new SR();
-        rec.lang = langs[langIdx];
-        rec.continuous = false;       // auto-stops when user finishes speaking on both PC & mobile
-        rec.interimResults = true;
-        rec.maxAlternatives = 1;
+        // Fully detach and release any previous recognition instance
+        if (rec) {
+          try {
+            rec.onstart = rec.onend = rec.onerror = rec.onresult = null;
+            rec.abort();
+          } catch (e) { }
+          rec = null;
+        }
+        listening = false;
         gotText = false;
         liveText = '';
 
+        rec = new SR();
+        rec.lang = langs[langIdx];
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+
+        // Safety watchdog: if mobile OS stalls and never fires onstart within 2s, reset cleanly
+        var startWatchdog = setTimeout(function () {
+          if (!listening && !gotText) {
+            try { if (rec) rec.abort(); } catch (e) { }
+            rec = null;
+            mic.classList.remove('listening');
+            showNote('Mic took too long to wake up. Tap the mic again.');
+          }
+        }, 2000);
+
         rec.onstart = function () {
+          clearTimeout(startWatchdog);
           listening = true;
           mic.classList.add('listening');
           showNote('Listening… speak now');
@@ -293,7 +313,6 @@
             liveText = full.trim();
             input.value = liveText;
             clearTimeout(silenceTimer);
-            // Backup auto-submit 1.3s after user stops speaking if browser delays isFinal
             silenceTimer = setTimeout(function () {
               if (!gotText && liveText.trim()) {
                 try { rec.stop(); } catch (e) { }
@@ -308,9 +327,10 @@
         };
 
         rec.onerror = function (ev) {
+          clearTimeout(startWatchdog);
           var e = ev.error, msg;
-          if (e === 'language-not-supported' && langIdx < langs.length - 1) { langIdx++; setTimeout(start, 50); return; }
-          if (e === 'aborted') return;
+          if (e === 'language-not-supported' && langIdx < langs.length - 1) { langIdx++; setTimeout(start, 80); return; }
+          if (e === 'aborted') { listening = false; mic.classList.remove('listening'); return; }
           finish();
           if (gotText) return;
           if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in the browser address bar or in Settings, then try again.';
@@ -323,12 +343,20 @@
         };
 
         rec.onend = function () {
+          clearTimeout(startWatchdog);
           finish();
           if (!gotText && !liveText.trim()) hideNote();
         };
 
-        try { rec.start(); }
-        catch (e) { listening = false; mic.classList.remove('listening'); showNote('Could not start the microphone. Try again.'); }
+        try {
+          rec.start();
+        } catch (e) {
+          clearTimeout(startWatchdog);
+          listening = false;
+          rec = null;
+          mic.classList.remove('listening');
+          showNote('Could not start the microphone. Tap again.');
+        }
       }
 
       mic.addEventListener('click', function (e) {
@@ -338,6 +366,8 @@
         lastTap = now;
 
         if (!SR) { showNote(unsupportedMsg()); return; }
+
+        // If actively listening, second tap stops/cancels cleanly
         if (listening && rec) {
           var captured = liveText;
           try { rec.stop(); } catch (err) { }
@@ -345,9 +375,19 @@
           if (!captured.trim()) hideNote();
           return;
         }
-        if (window.PLMunVoice && window.PLMunVoice.speaking()) window.PLMunVoice.stop();
+
+        // If read-aloud is active, stop it and wait 220ms so mobile releases the audio hardware before opening the mic
+        var wasSpeaking = window.PLMunVoice && window.PLMunVoice.speaking();
+        if (wasSpeaking) {
+          window.PLMunVoice.stop();
+        }
         langIdx = 0;
-        start();
+        if (wasSpeaking) {
+          showNote('Starting mic…');
+          setTimeout(start, 220);
+        } else {
+          start();
+        }
       });
     }
 
