@@ -228,6 +228,8 @@
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     var inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|Snapchat|; wv\)|WebView/i.test(navigator.userAgent);
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isMobile = isIOS || /Android|Mobi/i.test(navigator.userAgent);
+
     if (bar) {
       var mic = el('button', 'mic-btn', '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 14a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 14z"/><path d="M18 10.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9.5a1 1 0 1 0 0 2h5a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 10.5z"/></svg>');
       mic.type = 'button'; mic.title = 'Speak your question'; mic.setAttribute('aria-label', 'Speak your question');
@@ -235,82 +237,75 @@
       bar.insertBefore(mic, anchor);
       bar.classList.add('has-mic');
 
-      var rec = null, sessionId = 0, listening = false, gotText = false, liveText = '', listenTimer = null, silenceTimer = null, lastTap = 0;
+      var rec = null, listening = false, gotText = false, liveText = '', listenTimer = null, silenceTimer = null, lastTap = 0;
 
       function unsupportedMsg() {
         if (inApp) return 'Voice search does not work inside this app. Open PLMUN Go in Chrome (Android) or Safari (iPhone), or type your question.';
         if (isIOS) return 'Voice search needs Safari on iPhone, with Siri & Dictation turned on in Settings. Or type your question.';
         return 'Voice search is not supported by this browser. Use Chrome or Edge, or type your question.';
       }
+
+      function cleanupRec() {
+        clearTimeout(listenTimer);
+        clearTimeout(silenceTimer);
+        listening = false;
+        mic.classList.remove('listening');
+        if (rec) {
+          var old = rec;
+          rec = null;
+          old.onstart = old.onresult = old.onerror = old.onend = old.onspeechend = null;
+          try { old.stop(); } catch (e) { }
+        }
+      }
+
       function submitVoice(text) {
         var finalQuery = (text || '').trim();
         if (!finalQuery || gotText) return;
         gotText = true;
-        clearTimeout(listenTimer);
-        clearTimeout(silenceTimer);
+        cleanupRec();
         input.value = finalQuery;
         hideNote();
         send.click();
       }
-      function finish(id) {
-        if (id && id !== sessionId) return; // ignore stale events from previous sessions
-        listening = false;
-        mic.classList.remove('listening');
-        clearTimeout(listenTimer);
-        clearTimeout(silenceTimer);
-        if (!gotText && liveText.trim()) submitVoice(liveText);
-      }
+
       function start() {
-        // Increment sessionId so any late events from an old instance are ignored
-        var id = ++sessionId;
-        if (rec) {
-          try {
-            rec.onstart = rec.onend = rec.onerror = rec.onresult = null;
-            rec.abort();
-          } catch (e) { }
-          rec = null;
-        }
-        listening = false;
+        cleanupRec();
         gotText = false;
         liveText = '';
 
-        // Blur input so mobile virtual keyboard does not steal focus or interrupt audio capture
-        if (document.activeElement === input) input.blur();
-
         var instance = new SR();
         rec = instance;
-        instance.lang = 'en-US';
+        // Mobile OS engines initialize faster & more reliably with en-US than en-PH
+        instance.lang = isMobile ? 'en-US' : 'en-PH';
         instance.continuous = false;
         instance.interimResults = true;
         instance.maxAlternatives = 1;
 
         var startWatchdog = setTimeout(function () {
-          if (id === sessionId && !listening && !gotText) {
-            try { instance.abort(); } catch (e) { }
-            rec = null;
-            mic.classList.remove('listening');
-            showNote('Mic did not respond. Tap the mic again.');
+          if (rec === instance && !listening && !gotText) {
+            cleanupRec();
+            showNote('Mic did not wake up. Tap the mic again.');
           }
         }, 2500);
 
         instance.onstart = function () {
-          if (id !== sessionId) return;
+          if (rec !== instance) return;
           clearTimeout(startWatchdog);
           listening = true;
           mic.classList.add('listening');
           showNote('Listening… speak now');
-          clearTimeout(listenTimer);
           listenTimer = setTimeout(function () {
-            if (id === sessionId && listening) {
-              try { instance.stop(); } catch (e) { }
-              finish(id);
-              if (!gotText) showNote('I did not hear anything. Tap the mic and speak again.');
+            if (rec === instance && listening) {
+              var captured = liveText;
+              cleanupRec();
+              if (captured.trim()) submitVoice(captured);
+              else showNote('I did not hear anything. Tap the mic and speak again.');
             }
-          }, 10000);
+          }, 9000);
         };
 
         instance.onresult = function (ev) {
-          if (id !== sessionId) return;
+          if (rec !== instance) return;
           var full = '', isFinal = false;
           for (var i = 0; i < ev.results.length; i++) {
             full += ev.results[i][0].transcript;
@@ -321,25 +316,29 @@
             input.value = liveText;
             clearTimeout(silenceTimer);
             silenceTimer = setTimeout(function () {
-              if (id === sessionId && !gotText && liveText.trim()) {
-                try { instance.stop(); } catch (e) { }
-                finish(id);
+              if (rec === instance && !gotText && liveText.trim()) {
+                submitVoice(liveText);
               }
-            }, 1300);
+            }, 1200);
           }
-          if (isFinal) {
-            finish(id);
+          if (isFinal && liveText.trim()) {
             submitVoice(liveText);
           }
         };
 
+        instance.onspeechend = function () {
+          if (rec !== instance) return;
+          try { instance.stop(); } catch (e) { }
+        };
+
         instance.onerror = function (ev) {
-          if (id !== sessionId) return;
+          if (rec !== instance) return;
           clearTimeout(startWatchdog);
-          var e = ev.error, msg;
-          if (e === 'aborted') { listening = false; mic.classList.remove('listening'); return; }
-          finish(id);
+          var e = ev.error, captured = liveText, msg;
+          cleanupRec();
           if (gotText) return;
+          if (captured.trim()) { submitVoice(captured); return; }
+          if (e === 'aborted') { hideNote(); return; }
           if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in the browser address bar or in Settings, then try again.';
           else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this phone. ' + (isIOS ? 'Turn on Siri & Dictation in Settings.' : 'Allow the browser to use the Google voice service.');
           else if (e === 'audio-capture') msg = 'No microphone was found.';
@@ -350,41 +349,45 @@
         };
 
         instance.onend = function () {
-          if (id !== sessionId) return;
+          if (rec !== instance) return;
           clearTimeout(startWatchdog);
-          finish(id);
-          if (!gotText && !liveText.trim()) hideNote();
+          var captured = liveText;
+          cleanupRec();
+          if (!gotText && captured.trim()) submitVoice(captured);
+          else if (!gotText) hideNote();
         };
 
         try {
-          // Call start() synchronously inside the tap gesture so iOS/Android never block it
           instance.start();
         } catch (e) {
           clearTimeout(startWatchdog);
-          listening = false;
-          rec = null;
-          mic.classList.remove('listening');
+          cleanupRec();
           showNote('Could not start the microphone. Tap again.');
         }
       }
 
+      // Reset mic cleanly if user switches apps or locks screen on mobile
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden && (listening || rec)) cleanupRec();
+      });
+
       mic.addEventListener('click', function (e) {
         e.preventDefault();
-        e.stopPropagation();
         var now = Date.now();
-        if (now - lastTap < 350) return;
+        if (now - lastTap < 400) return;
         lastTap = now;
 
         if (!SR) { showNote(unsupportedMsg()); return; }
 
-        if (listening && rec) {
+        if (listening || rec) {
           var captured = liveText;
-          try { rec.stop(); } catch (err) { }
-          finish(sessionId);
-          if (!captured.trim()) hideNote();
+          cleanupRec();
+          if (captured.trim()) submitVoice(captured);
+          else hideNote();
           return;
         }
 
+        // Stop read-aloud immediately, then start recognition synchronously inside the tap gesture
         if (window.PLMunVoice && window.PLMunVoice.speaking()) {
           window.PLMunVoice.stop();
         }
