@@ -383,7 +383,7 @@
         'To ' + esc(dest.name) + '<span class="badge">step ' + (Math.min(stepIdx, steps.length - 1) + 1) + '/' + steps.length + '</span>',
         (photo ? '<img src="' + esc(photo) + '" alt="" onerror="this.remove()">' : '') +
         '<p>' + esc(st.text) + '</p>' +
-        (camOn && stepIdx === 0 ? '<p class="note" style="margin:-4px 0 8px">Tip: hold your phone tilted a little down to see the arrows on the floor. Tap Aim if the arrow points the wrong way.</p>' : '') +
+        (camOn && stepIdx === 0 ? '<p class="note" style="margin:-4px 0 8px">Tip: hold your phone tilted a little down to see the arrows on the floor. If the arrow points the wrong way, face the way you should walk and tap Aim.</p>' : '') +
         '<div class="row">' +
           (last ? '<button class="btn" id="arrived">I have arrived</button>' : '<button class="btn" id="next">Next step</button>') +
           (stepIdx > 0 ? '<button class="btn ghost" id="prev">Back</button>' : '') +
@@ -556,16 +556,42 @@
 
     /* ---------------- phone direction ---------------- */
     var orient = { ok: false, c1: null, c2: null, c3: null }, anchorAz = null, DEG = Math.PI / 180;
+
+    /* ===== REAL-WORLD DIRECTIONS (compass degrees, 0 = true north, 90 = east, clockwise) =====
+       Measured from the campus GPS points and the map:
+         WALKWAY_N  : the walkway from the Student Center toward Bonifacio and Del Pilar runs almost due NORTH.
+         The Bonifacio and Del Pilar main doors face EAST (90), so a person walking in faces WEST (270).
+         The path to the Rizal (RLRC) building runs EAST (90) from the gap between Bonifacio and Del Pilar.
+         ROAD_UP    : the road from the Main Gate up to the Covered Court / Student Center. CHECK THIS ONE ON SITE
+                      (open ar.html?debug=1, stand on the road facing the court, read the heading, type it here).
+       The route sentences were written for the old map (where "east" was the walkway toward Del Pilar).
+       SCHEM turns those old words into real compass degrees.                                              */
+    var WALKWAY_N = 2, ROAD_UP = 300;
+    var SCHEM = { east: WALKWAY_N, south: WALKWAY_N + 90, west: WALKWAY_N + 180, north: WALKWAY_N + 270 };
+    var IN_DIR = { 'Bonifacio Building': { enter: 270, left: 180, right: WALKWAY_N }, 'Del Pilar Building': { enter: 270, left: 180, right: WALKWAY_N }, 'Rizal Building': { enter: 90, left: WALKWAY_N, right: 180 } };
+
+    var cmp = { off: 0, abs: false, auto: false, manual: false, acc: null, src: 'none' };
+    function wrapPi(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
     function onOrient(e) {
+      if (e.type === 'deviceorientationabsolute') { cmp.abs = true; cmp.src = 'absolute'; }
+      else if (cmp.abs) return;
       if (e.alpha == null || e.beta == null || e.gamma == null) return;
       var a = e.alpha * DEG, b = e.beta * DEG, g = e.gamma * DEG, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
       orient.c1 = [ca * cg - sa * sb * sg, cg * sa + ca * sb * sg, -cb * sg];
       orient.c2 = [-cb * sa, ca * cb, sb];
       orient.c3 = [ca * sg + cg * sa * sb, sa * sg - ca * cg * sb, cb * cg];
       orient.ok = true;
+      if (typeof e.webkitCompassHeading === 'number' && !cmp.abs) {          // iPhone: real compass heading
+        cmp.src = 'ios-compass'; cmp.acc = e.webkitCompassAccuracy;
+        if (!cmp.manual) {
+          var raw = rawAz(), d = wrapPi(e.webkitCompassHeading * DEG - raw);
+          if (!cmp.auto) { cmp.off = d; cmp.auto = true; } else cmp.off += wrapPi(d - cmp.off) * 0.06;
+        }
+      }
     }
     function startOrientation() {
       if (window.__orientOn) return; window.__orientOn = true;
+      window.addEventListener('deviceorientationabsolute', onOrient, true);
       window.addEventListener('deviceorientation', onOrient, true);
       try {
         if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -573,24 +599,50 @@
         }
       } catch (e) { }
     }
-    function azNow() {
+    function rawAz() {
       if (!orient.ok) return null;
       var fx = -orient.c3[0], fy = -orient.c3[1];
       if (Math.hypot(fx, fy) < 0.35) { fx = orient.c2[0]; fy = orient.c2[1]; }
       return Math.atan2(fx, fy);
     }
-    function wrapPi(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+    /* the way the phone is really facing, in compass radians (null until the compass is ready) */
+    function azNow() {
+      var r = rawAz(); if (r == null) return null;
+      if (!cmp.abs && !cmp.auto && !cmp.manual) return null;
+      return r + cmp.off;
+    }
+    function compassWeak() { return cmp.src === 'ios-compass' && (cmp.acc == null || cmp.acc < 0 || cmp.acc > 25); }
     function relOf(dir) { return dir === 'right' ? Math.PI / 2 : dir === 'left' ? -Math.PI / 2 : dir === 'down' ? Math.PI : 0; }
     function isVertical(st) { return /^(go (up|down)|take the elevator)/i.test(st.text || ''); }
-    function targetAz(i) {
-      if (anchorAz == null || !steps[i]) return null;
-      var b = anchorAz, j;
-      for (j = 0; j < i; j++) { if (!isVertical(steps[j]) && steps[j].dir !== 'arrive') b += relOf(steps[j].dir); }
-      var st = steps[i];
-      if (isVertical(st) || st.dir === 'arrive') return null;
-      return b + relOf(st.dir);
+
+    /* which building the person is inside at step i (null = outside) */
+    function bkAt(i) {
+      var bk = here && here.bk && here.bk !== 'campus' ? (L.BUILDINGS[here.bk] || {}).name : null, j, m;
+      for (j = 0; j <= i && j < steps.length; j++) {
+        var t = steps[j].text || '';
+        if ((m = t.match(/^Enter the (Bonifacio|Del Pilar|Rizal|Mabini) Building/))) bk = m[1] + ' Building';
+        else if (/go out\b|Leave (through|the )/i.test(t)) bk = null;
+      }
+      return bk;
     }
-    function aimNow() { var a = azNow(); if (a != null) { anchorAz = a; return true; } return false; }
+    /* the real compass bearing (degrees) the person must walk for step i, or null when a compass arrow does not apply */
+    function bearingDeg(i) {
+      var st = steps[i]; if (!st || st.dir === 'arrive' || isVertical(st)) return null;
+      var t = st.text || '', m;
+      if ((m = t.match(/(?:LEFT|RIGHT)\s*\((east|west|north|south)\)/i)) || (m = t.match(/\bFace (NORTH|SOUTH|EAST|WEST)\b/i))) return SCHEM[m[1].toLowerCase()];
+      if (/^Enter the /i.test(t)) { var b0 = (t.match(/^Enter the ([A-Za-z ]+? Building)/) || [])[1]; return IN_DIR[b0] ? IN_DIR[b0].enter : null; }
+      if ((m = t.match(/(?:far|toward the) (LEFT|RIGHT) end/i))) { var d0 = IN_DIR[bkAt(i)]; return d0 ? d0[m[1].toLowerCase()] : null; }
+      if (/\b(down|along) the road\b|to the main gate/i.test(t) && /walk down|follow the road down|down the road/i.test(t)) return (ROAD_UP + 180) % 360;
+      if (/\b(up|follow) the road\b|road up/i.test(t) && /walk (straight )?up|follow the road up|up the road/i.test(t)) return ROAD_UP;
+      return null;
+    }
+    function targetAz(i) { var d = bearingDeg(i); return d == null ? null : d * DEG; }
+    /* Aim: face the way the arrow should point, tap Aim, and the compass is corrected by hand */
+    function aimNow() {
+      var T = targetAz(Math.min(stepIdx, steps.length - 1)), r = rawAz();
+      if (T == null || r == null) return false;
+      cmp.off = wrapPi(T - r); cmp.manual = true; return true;
+    }
 
     function groundPt(t, s, T) {
       var dx = Math.sin(T), dy = Math.cos(T), x = dx * t + dy * s, y = dy * t - dx * s, z = -1.4;
@@ -617,6 +669,11 @@
       octx.font = '700 14px Poppins, Arial, sans-serif'; octx.textAlign = 'center'; octx.fillStyle = '#fff'; octx.shadowColor = '#000'; octx.shadowBlur = 6;
       octx.fillText(text, x, y + 62); octx.shadowBlur = 0;
     }
+    var DEBUG = /[?&]debug=1/.test(location.search);
+    function note(text, y) {
+      octx.font = '600 12px Poppins, Arial, sans-serif'; octx.textAlign = 'center'; octx.fillStyle = '#fff'; octx.shadowColor = '#000'; octx.shadowBlur = 5;
+      octx.fillText(text, window.innerWidth / 2, y); octx.shadowBlur = 0;
+    }
     function drawWorldArrow() {
       if (!dest || !steps.length || here && here.key === dest.key) return;
       var i = Math.min(stepIdx, steps.length - 1), st = steps[i], W = window.innerWidth, Hh = window.innerHeight;
@@ -627,13 +684,16 @@
         });
         return;
       }
-      if (!orient.ok) return;
-      if (anchorAz == null) { hint('Face the sign, then tap  Aim', 0); return; }
-      var T = targetAz(i), diff = wrapPi(T - azNow());
-      var now = Date.now() / 1000, drew = false, k;
+      if (!orient.ok) { note('Move your phone a little so the compass can start', Hh * 0.2); return; }
+      var T = targetAz(i), az = azNow();
+      if (DEBUG) note('heading ' + (az == null ? '--' : Math.round(((az / DEG) % 360 + 360) % 360)) + '\u00b0  target ' + (T == null ? '--' : Math.round(T / DEG)) + '\u00b0  ' + cmp.src + (cmp.acc != null ? ' acc ' + Math.round(cmp.acc) : ''), Hh * 0.12);
+      if (az == null) { note('Compass is not ready. Face the way you should walk and tap Aim', Hh * 0.2); return; }
+      if (compassWeak()) note('Compass is not accurate. Wave your phone in a figure 8', Hh * 0.17);
+      if (T == null) return;                                   // this step has no compass direction: follow the text on the card
+      var diff = wrapPi(T - az), now = Date.now() / 1000, drew = false, k, Tg = T - cmp.off;
       for (k = 0; k < 3; k++) {
         var t = 2.0 + k * 1.3 + (now * 0.9 % 1.3), a = 0.95 - k * 0.25;
-        var pts = [[t, -0.6], [t + 0.5, 0], [t, 0.6], [t - 0.25, 0.6], [t + 0.25, 0], [t - 0.25, -0.6]].map(function (p) { return groundPt(p[0], p[1], T); });
+        var pts = [[t, -0.6], [t + 0.5, 0], [t, 0.6], [t - 0.25, 0.6], [t + 0.25, 0], [t - 0.25, -0.6]].map(function (p) { return groundPt(p[0], p[1], Tg); });
         if (fillPoly(pts, '#fde047', Math.max(.35, a))) drew = true;
       }
       if (!drew || Math.abs(diff) > 0.75) {
