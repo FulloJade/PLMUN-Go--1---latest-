@@ -235,7 +235,7 @@
       bar.insertBefore(mic, anchor);
       bar.classList.add('has-mic');
 
-      var rec = null, listening = false, gotText = false, liveText = '', listenTimer = null, silenceTimer = null, lastTap = 0, langs = ['en-PH', 'en-US'], langIdx = 0;
+      var rec = null, sessionId = 0, listening = false, gotText = false, liveText = '', listenTimer = null, silenceTimer = null, lastTap = 0;
 
       function unsupportedMsg() {
         if (inApp) return 'Voice search does not work inside this app. Open PLMUN Go in Chrome (Android) or Safari (iPhone), or type your question.';
@@ -252,7 +252,8 @@
         hideNote();
         send.click();
       }
-      function finish() {
+      function finish(id) {
+        if (id && id !== sessionId) return; // ignore stale events from previous sessions
         listening = false;
         mic.classList.remove('listening');
         clearTimeout(listenTimer);
@@ -260,7 +261,8 @@
         if (!gotText && liveText.trim()) submitVoice(liveText);
       }
       function start() {
-        // Fully detach and release any previous recognition instance
+        // Increment sessionId so any late events from an old instance are ignored
+        var id = ++sessionId;
         if (rec) {
           try {
             rec.onstart = rec.onend = rec.onerror = rec.onresult = null;
@@ -272,38 +274,43 @@
         gotText = false;
         liveText = '';
 
-        rec = new SR();
-        rec.lang = langs[langIdx];
-        rec.continuous = false;
-        rec.interimResults = true;
-        rec.maxAlternatives = 1;
+        // Blur input so mobile virtual keyboard does not steal focus or interrupt audio capture
+        if (document.activeElement === input) input.blur();
 
-        // Safety watchdog: if mobile OS stalls and never fires onstart within 2s, reset cleanly
+        var instance = new SR();
+        rec = instance;
+        instance.lang = 'en-US';
+        instance.continuous = false;
+        instance.interimResults = true;
+        instance.maxAlternatives = 1;
+
         var startWatchdog = setTimeout(function () {
-          if (!listening && !gotText) {
-            try { if (rec) rec.abort(); } catch (e) { }
+          if (id === sessionId && !listening && !gotText) {
+            try { instance.abort(); } catch (e) { }
             rec = null;
             mic.classList.remove('listening');
-            showNote('Mic took too long to wake up. Tap the mic again.');
+            showNote('Mic did not respond. Tap the mic again.');
           }
-        }, 2000);
+        }, 2500);
 
-        rec.onstart = function () {
+        instance.onstart = function () {
+          if (id !== sessionId) return;
           clearTimeout(startWatchdog);
           listening = true;
           mic.classList.add('listening');
           showNote('Listening… speak now');
           clearTimeout(listenTimer);
           listenTimer = setTimeout(function () {
-            if (listening) {
-              try { rec.stop(); } catch (e) { }
-              finish();
+            if (id === sessionId && listening) {
+              try { instance.stop(); } catch (e) { }
+              finish(id);
               if (!gotText) showNote('I did not hear anything. Tap the mic and speak again.');
             }
           }, 10000);
         };
 
-        rec.onresult = function (ev) {
+        instance.onresult = function (ev) {
+          if (id !== sessionId) return;
           var full = '', isFinal = false;
           for (var i = 0; i < ev.results.length; i++) {
             full += ev.results[i][0].transcript;
@@ -314,24 +321,24 @@
             input.value = liveText;
             clearTimeout(silenceTimer);
             silenceTimer = setTimeout(function () {
-              if (!gotText && liveText.trim()) {
-                try { rec.stop(); } catch (e) { }
-                finish();
+              if (id === sessionId && !gotText && liveText.trim()) {
+                try { instance.stop(); } catch (e) { }
+                finish(id);
               }
             }, 1300);
           }
           if (isFinal) {
-            finish();
+            finish(id);
             submitVoice(liveText);
           }
         };
 
-        rec.onerror = function (ev) {
+        instance.onerror = function (ev) {
+          if (id !== sessionId) return;
           clearTimeout(startWatchdog);
           var e = ev.error, msg;
-          if (e === 'language-not-supported' && langIdx < langs.length - 1) { langIdx++; setTimeout(start, 80); return; }
           if (e === 'aborted') { listening = false; mic.classList.remove('listening'); return; }
-          finish();
+          finish(id);
           if (gotText) return;
           if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in the browser address bar or in Settings, then try again.';
           else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this phone. ' + (isIOS ? 'Turn on Siri & Dictation in Settings.' : 'Allow the browser to use the Google voice service.');
@@ -342,14 +349,16 @@
           showNote(msg);
         };
 
-        rec.onend = function () {
+        instance.onend = function () {
+          if (id !== sessionId) return;
           clearTimeout(startWatchdog);
-          finish();
+          finish(id);
           if (!gotText && !liveText.trim()) hideNote();
         };
 
         try {
-          rec.start();
+          // Call start() synchronously inside the tap gesture so iOS/Android never block it
+          instance.start();
         } catch (e) {
           clearTimeout(startWatchdog);
           listening = false;
@@ -361,33 +370,25 @@
 
       mic.addEventListener('click', function (e) {
         e.preventDefault();
+        e.stopPropagation();
         var now = Date.now();
         if (now - lastTap < 350) return;
         lastTap = now;
 
         if (!SR) { showNote(unsupportedMsg()); return; }
 
-        // If actively listening, second tap stops/cancels cleanly
         if (listening && rec) {
           var captured = liveText;
           try { rec.stop(); } catch (err) { }
-          finish();
+          finish(sessionId);
           if (!captured.trim()) hideNote();
           return;
         }
 
-        // If read-aloud is active, stop it and wait 220ms so mobile releases the audio hardware before opening the mic
-        var wasSpeaking = window.PLMunVoice && window.PLMunVoice.speaking();
-        if (wasSpeaking) {
+        if (window.PLMunVoice && window.PLMunVoice.speaking()) {
           window.PLMunVoice.stop();
         }
-        langIdx = 0;
-        if (wasSpeaking) {
-          showNote('Starting mic…');
-          setTimeout(start, 220);
-        } else {
-          start();
-        }
+        start();
       });
     }
 
