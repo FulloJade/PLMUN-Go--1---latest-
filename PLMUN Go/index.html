@@ -500,13 +500,14 @@
       const muteBtn = document.getElementById('mute-btn');
       let isMuted = false;
       let isPaused = false;
+      function stopVoice() { try { if (window.PLMunVoice) window.PLMunVoice.stop(); else if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { } }
 
       // Mute Toggle Logic
       if (muteBtn) {
         muteBtn.addEventListener('click', () => {
           isMuted = !isMuted;
           if (isMuted) {
-            window.speechSynthesis.cancel(); // Stop speaking immediately
+            stopVoice(); // Stop speaking immediately
             muteBtn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> Unmute';
             muteBtn.style.background = '#dc2626'; // Turns red when muted
           } else {
@@ -2608,7 +2609,7 @@
        const cr = restroomAnswer(query);
         if (cr) {
           renderAnswer(cr);
-          window.speechSynthesis.cancel(); // Stops previous speech, does NOT auto-read
+          stopVoice(); // Stops previous speech, does NOT auto-read
           return;
         }
 
@@ -2624,7 +2625,7 @@
           const location = campusDirectory[key];
 
           renderText(location.text);
-          window.speechSynthesis.cancel(); // Stops previous speech, does NOT auto-read
+          stopVoice(); // Stops previous speech, does NOT auto-read
 
           showImages(location.images || (location.image ? [location.image] : []));
 
@@ -2638,7 +2639,7 @@
         if (!foundMatch) {
           const fallbackText = "Sorry, I don't have information for that exact room. Try: \"clinic\", \"registrar\", \"nearest CR\", \"saan ang library?\" or \"from main gate to Room 201\".";
           renderPlain("❓ " + fallbackText);
-          window.speechSynthesis.cancel(); // Stops previous speech, does NOT auto-read
+          stopVoice(); // Stops previous speech, does NOT auto-read
         }
       }
 
@@ -2651,7 +2652,7 @@
       if (clearButton) {
         clearButton.addEventListener('click', () => {
           // Voice over cancel code:
-          window.speechSynthesis.cancel(); 
+          stopVoice();
     
           userInput.value = "";
           renderPlain("Hello! How can I help you navigate PLMun today?");
@@ -2664,6 +2665,7 @@
     });
   </script>
 
+<script src="voice.js"></script>
 <script src="script.js"></script>
 <script src="interactive.js"></script>
 <script src="routes.js"></script>

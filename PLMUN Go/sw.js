@@ -2,13 +2,13 @@
    Works with the host's "clean URLs" (about.html is served as /about) by saving every page under its clean address.
    - Pages: network first (so updates show); if the network is slow (4 s) or gone, the saved copy is used.
    - Scripts, styles and main pictures are saved on the first visit; other pictures are saved when viewed. */
-const CACHE = 'plmun-go-v6';
+const CACHE = 'plmun-go-v7';
 const IMG = 'plmun-go-img-v2';
 const EXT = 'plmun-go-ext-v1';          // icon fonts from the CDN
 const MAX_IMAGES = 300;                   // oldest viewed pictures are dropped first
 const WAIT_MS = 4000;
 const PAGES = ["index", "about", "contact", "student", "organization", "admissions", "programs", "news", "campuslife", "campusmap", "privacy", "map3d", "ar"];
-const ASSETS = ["style.css", "script.js", "routes.js", "directions.js", "enhancements.js", "interactive.js", "markers.js", "aruco.js", "manifest.webmanifest"];
+const ASSETS = ["style.css", "script.js", "routes.js", "directions.js", "enhancements.js", "interactive.js", "markers.js", "aruco.js", "manifest.webmanifest", "voice.js"];
 const IMAGES = [
  "images/Building2.webp",
  "images/Building3.webp",

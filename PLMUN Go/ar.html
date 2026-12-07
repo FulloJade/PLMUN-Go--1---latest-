@@ -182,6 +182,7 @@
 
 
   <!-- The campus layout + route engine (shared with the Directions panel on the home page) -->
+  <script src="voice.js"></script>
   <script src="routes.js"></script>
   <script src="markers.js"></script>
   <script src="aruco.js"></script>
@@ -302,7 +303,9 @@
 
     /* ---------------- speech + arrow ---------------- */
     function speak(t) {
-      if (!voiceOn || !('speechSynthesis' in window)) return;
+      if (!voiceOn) return;
+      if (window.PLMunVoice) { window.PLMunVoice.speak(t); return; }
+      if (!('speechSynthesis' in window)) return;
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(new SpeechSynthesisUtterance(t));
     }
@@ -726,12 +729,12 @@
       if (scanTimer) clearInterval(scanTimer);
       if (markerTimer) clearInterval(markerTimer);
       if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-      if (window.speechSynthesis) window.speechSynthesis.cancel();
+      if (window.PLMunVoice) window.PLMunVoice.stop(); else if (window.speechSynthesis) window.speechSynthesis.cancel();
       window.location.href = SITE_HOME;
     });
     $('mute').addEventListener('click', function () {
       voiceOn = !voiceOn; this.textContent = voiceOn ? '🔊' : '🔇';
-      if (!voiceOn && window.speechSynthesis) window.speechSynthesis.cancel();
+      if (!voiceOn) { if (window.PLMunVoice) window.PLMunVoice.stop(); else if (window.speechSynthesis) window.speechSynthesis.cancel(); }
     });
 
     window.PLMunAR = { ROOMS: ROOMS, route: function (a, b) { return routeFor(findRoom(a), findRoom(b)); } };

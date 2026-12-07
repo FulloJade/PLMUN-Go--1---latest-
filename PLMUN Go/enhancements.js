@@ -226,34 +226,60 @@
 
     /* ================= 3. VOICE INPUT ================= */
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SR && bar) {
+    var inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|Snapchat|; wv\)|WebView/i.test(navigator.userAgent);
+    var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (bar) {
       var mic = el('button', 'mic-btn', '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 14a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 14z"/><path d="M18 10.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9.5a1 1 0 1 0 0 2h5a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 10.5z"/></svg>');
       mic.type = 'button'; mic.title = 'Speak your question'; mic.setAttribute('aria-label', 'Speak your question');
       var anchor = clear || send;
       bar.insertBefore(mic, anchor);
       bar.classList.add('has-mic');
-      var rec = null, listening = false;
+      var rec = null, listening = false, gotText = false, langs = ['en-PH', 'en-US'], langIdx = 0;
 
-      mic.addEventListener('click', function () {
-        if (listening && rec) { rec.stop(); return; }
-        if (window.speechSynthesis) window.speechSynthesis.cancel();   // stop talking before listening
+      function unsupportedMsg() {
+        if (inApp) return 'Voice search does not work inside this app. Open PLMUN Go in Chrome (Android) or Safari (iPhone), or type your question.';
+        if (isIOS) return 'Voice search needs Safari on iPhone, with Siri & Dictation turned on in Settings. Or type your question.';
+        return 'Voice search is not supported by this browser. Use Chrome or Edge, or type your question.';
+      }
+      function start() {
         rec = new SR();
-        rec.lang = 'en-PH';
+        rec.lang = langs[langIdx];
+        rec.continuous = false;
         rec.interimResults = false;
         rec.maxAlternatives = 1;
+        gotText = false;
         rec.onstart = function () { listening = true; mic.classList.add('listening'); showNote('Listening… speak now'); };
         rec.onresult = function (ev) {
-          var text = ev.results[0][0].transcript;
+          var r = ev.results[ev.results.length - 1], text = r && r[0] ? r[0].transcript : '';
+          if (!text) return;
+          gotText = true;
           input.value = text;
           hideNote();
           send.click();
         };
         rec.onerror = function (ev) {
-          var msg = ev.error === 'not-allowed' ? 'Microphone is blocked. Allow it in the browser address bar.' : 'Sorry, I did not catch that. Try again.';
+          var e = ev.error, msg;
+          if (e === 'language-not-supported' && langIdx < langs.length - 1) { langIdx++; setTimeout(start, 50); return; }
+          if (e === 'aborted') return;
+          if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in the browser address bar or in Settings, then try again.';
+          else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this phone. ' + (isIOS ? 'Turn on Siri & Dictation in Settings.' : 'Allow the browser to use the Google voice service.');
+          else if (e === 'audio-capture') msg = 'No microphone was found.';
+          else if (e === 'network') msg = 'Voice search needs an internet connection.';
+          else if (e === 'no-speech') msg = 'I did not hear anything. Tap the mic and speak again.';
+          else msg = 'Sorry, I did not catch that. Try again, or type your question.';
           showNote(msg);
         };
         rec.onend = function () { listening = false; mic.classList.remove('listening'); };
-        try { rec.start(); } catch (e) { /* already started */ }
+        try { rec.start(); }
+        catch (e) { listening = false; mic.classList.remove('listening'); showNote('Could not start the microphone. Try again.'); }
+      }
+
+      mic.addEventListener('click', function () {
+        if (!SR) { showNote(unsupportedMsg()); return; }
+        if (listening && rec) { try { rec.stop(); } catch (e) { } return; }
+        if (window.PLMunVoice) window.PLMunVoice.stop(); else if (window.speechSynthesis) window.speechSynthesis.cancel();   // stop talking before listening
+        langIdx = 0;
+        start();
       });
     }
 

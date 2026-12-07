@@ -501,7 +501,9 @@
   }
 
   function speak(text) {
-    if (!('speechSynthesis' in window) || isMuted()) return;
+    if (isMuted()) return;
+    if (window.PLMunVoice) { window.PLMunVoice.speak(text); return; }
+    if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
   }

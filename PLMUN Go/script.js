@@ -369,55 +369,32 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const stopSpeaking = () => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    if (window.PLMunVoice) window.PLMunVoice.stop();
+    else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     resetBtnUI();
   };
 
   if (readAloudBtn) {
     readAloudBtn.addEventListener('click', () => {
-      if (!('speechSynthesis' in window)) return;
-
-      const synth = window.speechSynthesis;
-
-      // 1. If currently PAUSED -> Resume speech & show Pause button
-      if (synth.speaking && synth.paused) {
-        synth.resume();
-        readAloudBtn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
+      const V = window.PLMunVoice;
+      if (!V || !V.supported) {
+        readAloudBtn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> Voice not supported here';
+        setTimeout(resetBtnUI, 2500);
         return;
       }
+      // Speaking now -> Stop (pause/resume does not work on many phones)
+      if (V.speaking()) { stopSpeaking(); return; }
 
-      // 2. If currently SPEAKING -> Pause speech & show Play button
-      if (synth.speaking && !synth.paused) {
-        synth.pause();
-        readAloudBtn.innerHTML = '<i class="fa-solid fa-play"></i> Play';
-        return;
-      }
-
-      // 3. Otherwise (IDLE) -> Start new speech
       const rawText = aiResponse ? aiResponse.textContent.trim() : '';
       if (!rawText) return;
-
-      // Strip emojis and decorative symbols
-      const cleanText = rawText
-        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{1F1E6}-\u{1F1FF}]/gu, '')
-        .replace(/[^\w\s.,?!'()-]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-
-      if (!cleanText) return;
-
-      synth.cancel(); // Stop any active queue
-
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-
-      // Reset button UI when audio finishes or errors out
-      utterance.onend = resetBtnUI;
-      utterance.onerror = resetBtnUI;
-
-      synth.speak(utterance);
-      readAloudBtn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
+      readAloudBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Stop';
+      V.speak(rawText, {
+        onend: resetBtnUI,
+        onerror: () => {
+          readAloudBtn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> Tap again to allow sound';
+          setTimeout(resetBtnUI, 2500);
+        }
+      });
     });
   }
 
