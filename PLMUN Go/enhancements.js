@@ -229,44 +229,73 @@
     var inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|Snapchat|; wv\)|WebView/i.test(navigator.userAgent);
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (bar) {
-      var mic = el('button', 'mic-btn', '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 14a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 14z"/><path d="M18 10.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9.5a1 1 0 1 0 0 2h5a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 10.5z"/></svg>');
-      mic.type = 'button'; mic.title = 'Speak your question'; mic.setAttribute('aria-label', 'Speak your question');
-      var anchor = clear || send;
-      bar.insertBefore(mic, anchor);
-      bar.classList.add('has-mic');
-      var rec = null, listening = false, gotText = false, listenTimer = null, langs = ['en-PH', 'en-US'], langIdx = 0;
+      var rec = null, listening = false, gotText = false, liveText = '', listenTimer = null, lastTap = 0, langs = ['en-PH', 'en-US'], langIdx = 0;
 
       function unsupportedMsg() {
         if (inApp) return 'Voice search does not work inside this app. Open PLMUN Go in Chrome (Android) or Safari (iPhone), or type your question.';
         if (isIOS) return 'Voice search needs Safari on iPhone, with Siri & Dictation turned on in Settings. Or type your question.';
         return 'Voice search is not supported by this browser. Use Chrome or Edge, or type your question.';
       }
-      function finish() { listening = false; mic.classList.remove('listening'); clearTimeout(listenTimer); }
+      function submitVoice(text) {
+        var finalQuery = (text || '').trim();
+        if (!finalQuery || gotText) return;
+        gotText = true;
+        input.value = finalQuery;
+        hideNote();
+        send.click();
+      }
+      function finish() {
+        listening = false;
+        mic.classList.remove('listening');
+        clearTimeout(listenTimer);
+        if (!gotText && liveText.trim()) submitVoice(liveText);
+      }
       function start() {
         try { if (rec) { rec.onend = rec.onerror = rec.onresult = null; rec.abort(); } } catch (e) { }
         rec = new SR();
         rec.lang = langs[langIdx];
-        rec.continuous = false;
-        rec.interimResults = false;
+        rec.continuous = !isIOS;
+        rec.interimResults = true;
         rec.maxAlternatives = 1;
         gotText = false;
+        liveText = '';
+
         rec.onstart = function () {
-          listening = true; mic.classList.add('listening'); showNote('Listening… speak now');
+          listening = true;
+          mic.classList.add('listening');
+          showNote('Listening… tap the mic again when done');
           clearTimeout(listenTimer);
-          listenTimer = setTimeout(function () { if (listening && !gotText) { try { rec.abort(); } catch (e) { } finish(); showNote('I did not hear anything. Tap the mic and speak again.'); } }, 9000);
+          listenTimer = setTimeout(function () {
+            if (listening) {
+              try { rec.stop(); } catch (e) { }
+              finish();
+              if (!gotText) showNote('I did not hear anything. Tap the mic and speak again.');
+            }
+          }, 12000);
         };
+
         rec.onresult = function (ev) {
-          var r = ev.results[ev.results.length - 1], text = r && r[0] ? r[0].transcript : '';
-          if (!text) return;
-          gotText = true; finish();
-          input.value = text;
-          hideNote();
-          send.click();
+          var full = '', isFinal = false;
+          for (var i = 0; i < ev.results.length; i++) {
+            full += ev.results[i][0].transcript;
+            if (ev.results[i].isFinal) isFinal = true;
+          }
+          if (full.trim()) {
+            liveText = full.trim();
+            input.value = liveText; // shows live speech in the search box as you talk
+          }
+          if (isFinal && !rec.continuous) {
+            finish();
+            submitVoice(liveText);
+          }
         };
+
         rec.onerror = function (ev) {
           var e = ev.error, msg;
           if (e === 'language-not-supported' && langIdx < langs.length - 1) { langIdx++; setTimeout(start, 50); return; }
           if (e === 'aborted') return;
+          finish();
+          if (gotText) return;
           if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in the browser address bar or in Settings, then try again.';
           else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this phone. ' + (isIOS ? 'Turn on Siri & Dictation in Settings.' : 'Allow the browser to use the Google voice service.');
           else if (e === 'audio-capture') msg = 'No microphone was found.';
@@ -275,15 +304,32 @@
           else msg = 'Sorry, I did not catch that. Try again, or type your question.';
           showNote(msg);
         };
-        rec.onend = finish;
+
+        rec.onend = function () {
+          finish();
+          if (!gotText && !liveText.trim()) hideNote();
+        };
+
         try { rec.start(); }
         catch (e) { listening = false; mic.classList.remove('listening'); showNote('Could not start the microphone. Try again.'); }
       }
 
-      mic.addEventListener('click', function () {
+      mic.addEventListener('click', function (e) {
+        e.preventDefault();
+        var now = Date.now();
+        if (now - lastTap < 350) return; // prevents double-tap bounce on mobile
+        lastTap = now;
+
         if (!SR) { showNote(unsupportedMsg()); return; }
-        if (listening && rec) { try { rec.stop(); } catch (e) { } finish(); return; }
-        if (window.PLMunVoice && window.PLMunVoice.speaking()) window.PLMunVoice.stop();   // stop talking before listening
+        if (listening && rec) {
+          var captured = liveText;
+          try { rec.stop(); } catch (err) { }
+          finish();
+          if (captured.trim()) submitVoice(captured);
+          else showNote('I did not hear anything. Tap the mic and speak again.');
+          return;
+        }
+        if (window.PLMunVoice && window.PLMunVoice.speaking()) window.PLMunVoice.stop();
         langIdx = 0;
         start();
       });
