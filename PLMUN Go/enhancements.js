@@ -368,8 +368,15 @@
                 body: audioBlob
               })
                 .then(function (r) {
-                  return r.json().then(function (data) {
-                    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+                  return r.text().then(function (raw) {
+                    var data = null;
+                    try { data = JSON.parse(raw); } catch (e) { }
+                    if (!r.ok) {
+                      throw new Error((data && data.error) || ('HTTP ' + r.status + ': ' + raw.slice(0, 60)));
+                    }
+                    if (!data) {
+                      throw new Error('Non-JSON response (' + r.status + '): ' + raw.slice(0, 60));
+                    }
                     return data;
                   });
                 })

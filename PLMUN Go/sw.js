@@ -2,7 +2,7 @@
    Works with the host's "clean URLs" (about.html is served as /about) by saving every page under its clean address.
    - Pages: network first (so updates show); if the network is slow (4 s) or gone, the saved copy is used.
    - Scripts, styles and main pictures are saved on the first visit; other pictures are saved when viewed. */
-const CACHE = 'plmun-go-v19';
+const CACHE = 'plmun-go-v20';
 const IMG = 'plmun-go-img-v2';
 const EXT = 'plmun-go-ext-v1';          // icon fonts from the CDN
 const MAX_IMAGES = 300;                   // oldest viewed pictures are dropped first
@@ -211,8 +211,8 @@ function withTimeout(net, ms) { return Promise.race([net, new Promise((_, rej) =
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.method !== 'GET' || url.pathname.startsWith('/api/')) return;
 
   if (url.origin !== ORIGIN) {   // icon fonts / icon CSS from the CDN: keep a copy so icons still show offline
     if (url.hostname === 'cdnjs.cloudflare.com') {
