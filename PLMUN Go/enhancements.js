@@ -239,10 +239,11 @@
       bar.classList.add('has-mic');
 
       var rec = null, listening = false, gotText = false, liveText = '', listenTimer = null, silenceTimer = null, lastTap = 0;
+      var iosStream = null, iosRecorder = null, iosChunks = [];
 
       function unsupportedMsg() {
         if (inApp) return 'Voice search does not work inside this app. Open PLMUN Go in Chrome (Android) or Safari (iPhone), or type your question.';
-        if (isIOS) return 'Voice search needs Safari on iPhone, with Siri & Dictation turned on in Settings. Or type your question.';
+        if (isIOS) return 'Voice search needs microphone permission on your iPhone. Allow it in Settings or type your question.';
         return 'Voice search is not supported by this browser. Use Chrome or Edge, or type your question.';
       }
 
@@ -271,8 +272,75 @@
         send.click();
       }
 
-      function launchRecognition(attempt) {
-        attempt = attempt || 0;
+      /* ---- iOS MediaRecorder -> Cloudflare Workers AI Whisper ---- */
+      function stopIOSRecording() {
+        clearTimeout(listenTimer);
+        listening = false;
+        mic.classList.remove('listening');
+        if (iosRecorder && iosRecorder.state !== 'inactive') {
+          try { iosRecorder.stop(); } catch (e) { }
+        }
+        if (iosStream) {
+          iosStream.getTracks().forEach(function (t) { t.stop(); });
+          iosStream = null;
+        }
+      }
+
+      function startIOSRecorder() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+          input.focus();
+          showNote('Tap the mic on your iPhone keyboard (bottom right) to speak.');
+          return;
+        }
+        gotText = false;
+        liveText = '';
+        iosChunks = [];
+
+        navigator.mediaDevices.getUserMedia({ audio: true })
+          .then(function (stream) {
+            iosStream = stream;
+            var mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '';
+            iosRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+
+            iosRecorder.ondataavailable = function (e) {
+              if (e.data && e.data.size > 0) iosChunks.push(e.data);
+            };
+
+            iosRecorder.onstop = function () {
+              var blob = new Blob(iosChunks, { type: iosRecorder.mimeType || 'audio/mp4' });
+              if (!blob.size) { hideNote(); return; }
+              showNote('Transcribing…');
+              fetch('/api/transcribe', {
+                method: 'POST',
+                headers: { 'Content-Type': blob.type },
+                body: blob
+              })
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                  if (data.text && data.text.trim()) submitVoice(data.text);
+                  else showNote('I did not hear anything. Tap the mic and speak again.');
+                })
+                .catch(function () {
+                  showNote('Could not transcribe audio. Try again or type your question.');
+                });
+            };
+
+            listening = true;
+            mic.classList.add('listening');
+            showNote('Listening… tap mic when done');
+            iosRecorder.start();
+
+            listenTimer = setTimeout(function () {
+              if (listening) stopIOSRecording();
+            }, 7000);
+          })
+          .catch(function () {
+            showNote('Microphone is blocked. Allow it in iPhone Settings, then try again.');
+          });
+      }
+
+      /* ---- PC & Android Web Speech API ---- */
+      function launchRecognition() {
         var instance = new SR();
         rec = instance;
         instance.lang = isMobile ? 'en-US' : 'en-PH';
@@ -280,32 +348,15 @@
         instance.interimResults = true;
         instance.maxAlternatives = 1;
 
-        var delays = [600, 1100, 1800];
-        var waitMs = isIOS ? (delays[attempt] || 1800) : 2000;
-
         var startWatchdog = setTimeout(function () {
           if (rec === instance && !listening && !gotText) {
             try { instance.abort(); } catch (e) { }
             rec = null;
-            if (isIOS && attempt < 2) {
-              showNote('Waking iPhone mic… (' + (attempt + 2) + '/3)');
-              launchRecognition(attempt + 1);
-              return;
-            }
             listening = false;
             mic.classList.remove('listening');
-            if (isIOS) {
-              input.focus();
-              showNote(
-                isIOSChrome
-                  ? 'iPhone Chrome locked web mic — tap the mic on your iPhone keyboard (bottom right) to speak, or open in Safari.'
-                  : 'iPhone mic busy — tap the mic on your iPhone keyboard (bottom right) to speak.'
-              );
-            } else {
-              showNote('Mic did not wake up. Tap the mic again.');
-            }
+            showNote('Mic did not wake up. Tap the mic again.');
           }
-        }, waitMs);
+        }, 2000);
 
         instance.onstart = function () {
           if (rec !== instance) return;
@@ -346,7 +397,7 @@
         };
 
         instance.onspeechend = function () {
-          if (rec !== instance || isIOS) return;
+          if (rec !== instance) return;
           try { instance.stop(); } catch (e) { }
         };
 
@@ -358,8 +409,8 @@
           if (gotText) return;
           if (captured.trim()) { submitVoice(captured); return; }
           if (e === 'aborted') { hideNote(); return; }
-          if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in iPhone Settings, then try again.';
-          else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this iPhone. Turn on Siri & Dictation in Settings.';
+          if (e === 'not-allowed') msg = 'Microphone is blocked. Allow it in the browser address bar or in Settings, then try again.';
+          else if (e === 'service-not-allowed') msg = 'Voice search is turned off on this phone. Allow the browser to use the Google voice service.';
           else if (e === 'audio-capture') msg = 'No microphone was found.';
           else if (e === 'network') msg = 'Voice search needs an internet connection.';
           else if (e === 'no-speech') msg = 'I did not hear anything. Tap the mic and speak again.';
@@ -389,11 +440,14 @@
         cleanupRec(true);
         gotText = false;
         liveText = '';
-        launchRecognition(0);
+        launchRecognition();
       }
 
       document.addEventListener('visibilitychange', function () {
-        if (document.hidden && (listening || rec)) cleanupRec();
+        if (document.hidden) {
+          if (isIOS && listening) stopIOSRecording();
+          else if (listening || rec) cleanupRec();
+        }
       });
 
       mic.addEventListener('click', function (e) {
@@ -402,13 +456,17 @@
         if (now - lastTap < 400) return;
         lastTap = now;
 
+        if (isIOS) {
+          if (listening) { stopIOSRecording(); return; }
+          if (window.PLMunVoice && window.PLMunVoice.speaking()) window.PLMunVoice.stop();
+          startIOSRecorder();
+          return;
+        }
+
         if (!SR) { showNote(unsupportedMsg()); return; }
 
         if (listening || rec) {
           var captured = liveText;
-          if (isIOS && rec) {
-            try { rec.stop(); } catch (err) { }
-          }
           cleanupRec(true);
           if (captured.trim()) submitVoice(captured);
           else hideNote();

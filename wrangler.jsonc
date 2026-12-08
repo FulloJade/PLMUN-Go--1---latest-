@@ -1,0 +1,12 @@
+{
+  "name": "plmun-go",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-03",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS"
+  },
+  "ai": {
+    "binding": "AI"
+  }
+}
