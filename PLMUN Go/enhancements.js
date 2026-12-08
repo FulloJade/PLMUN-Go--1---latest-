@@ -273,6 +273,20 @@
       }
 
       /* ---- iOS MediaRecorder -> Cloudflare Workers AI Whisper ---- */
+      function resetIOSAudioSession() {
+        if (!isIOS || !window.speechSynthesis) return;
+        try {
+          window.speechSynthesis.cancel();
+          var silent = new SpeechSynthesisUtterance(' ');
+          silent.volume = 0;
+          silent.rate = 10;
+          silent.onend = silent.onerror = function () {
+            try { window.speechSynthesis.cancel(); } catch (e) { }
+          };
+          window.speechSynthesis.speak(silent);
+        } catch (e) { }
+      }
+
       function stopIOSRecording() {
         clearTimeout(listenTimer);
         listening = false;
@@ -284,6 +298,8 @@
           iosStream.getTracks().forEach(function (t) { t.stop(); });
           iosStream = null;
         }
+        // Automatically cycle iOS AVAudioSession so the next mic tap works without pressing Read Aloud
+        setTimeout(resetIOSAudioSession, 150);
       }
 
       function startIOSRecorder() {
@@ -295,6 +311,7 @@
         gotText = false;
         liveText = '';
         iosChunks = [];
+        resetIOSAudioSession();
 
         navigator.mediaDevices.getUserMedia({ audio: true })
           .then(function (stream) {
