@@ -272,84 +272,137 @@
         send.click();
       }
 
-      /* ---- iOS MediaRecorder -> Cloudflare Workers AI Whisper ---- */
-      function resetIOSAudioSession() {
-        if (!isIOS || !window.speechSynthesis) return;
-        try {
-          window.speechSynthesis.cancel();
-          var silent = new SpeechSynthesisUtterance(' ');
-          silent.volume = 0;
-          silent.rate = 10;
-          silent.onend = silent.onerror = function () {
-            try { window.speechSynthesis.cancel(); } catch (e) { }
-          };
-          window.speechSynthesis.speak(silent);
-        } catch (e) { }
+/* ---- iOS Persistent-Stream WAV Recorder -> Cloudflare Workers AI Whisper ---- */
+      var iosStream = null, iosAudioCtx = null, iosProcessor = null, iosSource = null, iosPcmChunks = [], iosSampleRate = 16000;
+
+      function encodeWAV(chunks, sampleRate) {
+        var totalLen = 0;
+        for (var i = 0; i < chunks.length; i++) totalLen += chunks[i].length;
+        var buffer = new ArrayBuffer(44 + totalLen * 2);
+        var view = new DataView(buffer);
+        function writeStr(off, s) { for (var j = 0; j < s.length; j++) view.setUint8(off + j, s.charCodeAt(j)); }
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + totalLen * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, totalLen * 2, true);
+        var offset = 44;
+        for (var c = 0; c < chunks.length; c++) {
+          for (var k = 0; k < chunks[c].length; k++, offset += 2) {
+            var s = Math.max(-1, Math.min(1, chunks[c][k]));
+            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          }
+        }
+        return new Blob([view], { type: 'audio/wav' });
       }
 
-      function stopIOSRecording() {
-        clearTimeout(listenTimer);
-        listening = false;
-        mic.classList.remove('listening');
-        if (iosRecorder && iosRecorder.state !== 'inactive') {
-          try { iosRecorder.stop(); } catch (e) { }
-        }
+      function releaseIOSStream() {
         if (iosStream) {
           iosStream.getTracks().forEach(function (t) { t.stop(); });
           iosStream = null;
         }
-        // Automatically cycle iOS AVAudioSession so the next mic tap works without pressing Read Aloud
-        setTimeout(resetIOSAudioSession, 150);
+      }
+
+      function stopIOSRecording(cancelOnly) {
+        clearTimeout(listenTimer);
+        listening = false;
+        mic.classList.remove('listening');
+
+        if (iosProcessor) {
+          try { iosProcessor.disconnect(); } catch (e) { }
+          iosProcessor.onaudioprocess = null;
+          iosProcessor = null;
+        }
+        if (iosSource) {
+          try { iosSource.disconnect(); } catch (e) { }
+          iosSource = null;
+        }
+        if (iosAudioCtx) {
+          try { iosAudioCtx.close(); } catch (e) { }
+          iosAudioCtx = null;
+        }
+
+        if (cancelOnly || !iosPcmChunks.length) {
+          iosPcmChunks = [];
+          if (!cancelOnly) hideNote();
+          return;
+        }
+
+        var wavBlob = encodeWAV(iosPcmChunks, iosSampleRate);
+        iosPcmChunks = [];
+        showNote('Transcribing…');
+
+        fetch('/api/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'audio/wav' },
+          body: wavBlob
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data.text && data.text.trim()) submitVoice(data.text);
+            else showNote('I did not hear anything. Tap the mic and speak again.');
+          })
+          .catch(function () {
+            showNote('Could not transcribe audio. Try again or type your question.');
+          });
+      }
+
+      function beginCapture(stream) {
+        var AudioCtx = window.AudioContext || window.webkitAudioContext;
+        iosAudioCtx = new AudioCtx();
+        if (iosAudioCtx.state === 'suspended') iosAudioCtx.resume();
+        iosSampleRate = iosAudioCtx.sampleRate || 44100;
+        iosSource = iosAudioCtx.createMediaStreamSource(stream);
+        iosProcessor = iosAudioCtx.createScriptProcessor(4096, 1, 1);
+        iosPcmChunks = [];
+
+        iosProcessor.onaudioprocess = function (ev) {
+          if (!listening) return;
+          var channelData = ev.inputBuffer.getChannelData(0);
+          iosPcmChunks.push(new Float32Array(channelData));
+        };
+
+        iosSource.connect(iosProcessor);
+        iosProcessor.connect(iosAudioCtx.destination);
+
+        listening = true;
+        mic.classList.add('listening');
+        showNote('Listening… tap mic when done');
+
+        listenTimer = setTimeout(function () {
+          if (listening) stopIOSRecording(false);
+        }, 7000);
       }
 
       function startIOSRecorder() {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           input.focus();
           showNote('Tap the mic on your iPhone keyboard (bottom right) to speak.');
           return;
         }
         gotText = false;
         liveText = '';
-        iosChunks = [];
-        resetIOSAudioSession();
 
+        // Reuse existing live stream on iOS so WKWebView never mutes the mic on repeat taps
+        var hasLiveTrack = iosStream && iosStream.getAudioTracks().some(function (t) { return t.readyState === 'live' && !t.muted; });
+        if (hasLiveTrack) {
+          beginCapture(iosStream);
+          return;
+        }
+
+        releaseIOSStream();
         navigator.mediaDevices.getUserMedia({ audio: true })
           .then(function (stream) {
             iosStream = stream;
-            var mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '';
-            iosRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-
-            iosRecorder.ondataavailable = function (e) {
-              if (e.data && e.data.size > 0) iosChunks.push(e.data);
-            };
-
-            iosRecorder.onstop = function () {
-              var blob = new Blob(iosChunks, { type: iosRecorder.mimeType || 'audio/mp4' });
-              if (!blob.size) { hideNote(); return; }
-              showNote('Transcribing…');
-              fetch('/api/transcribe', {
-                method: 'POST',
-                headers: { 'Content-Type': blob.type },
-                body: blob
-              })
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                  if (data.text && data.text.trim()) submitVoice(data.text);
-                  else showNote('I did not hear anything. Tap the mic and speak again.');
-                })
-                .catch(function () {
-                  showNote('Could not transcribe audio. Try again or type your question.');
-                });
-            };
-
-            listening = true;
-            mic.classList.add('listening');
-            showNote('Listening… tap mic when done');
-            iosRecorder.start();
-
-            listenTimer = setTimeout(function () {
-              if (listening) stopIOSRecording();
-            }, 7000);
+            beginCapture(stream);
           })
           .catch(function () {
             showNote('Microphone is blocked. Allow it in iPhone Settings, then try again.');
@@ -462,7 +515,7 @@
 
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
-          if (isIOS && listening) stopIOSRecording();
+          if (isIOS) { stopIOSRecording(true); releaseIOSStream(); }
           else if (listening || rec) cleanupRec();
         }
       });
@@ -474,7 +527,7 @@
         lastTap = now;
 
         if (isIOS) {
-          if (listening) { stopIOSRecording(); return; }
+          if (listening) { stopIOSRecording(false); return; }
           if (window.PLMunVoice && window.PLMunVoice.speaking()) window.PLMunVoice.stop();
           startIOSRecorder();
           return;
