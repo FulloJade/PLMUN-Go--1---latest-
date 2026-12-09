@@ -659,12 +659,13 @@
     }
 
     function groundPt(t, s, T) {
-      var dx = Math.sin(T), dy = Math.cos(T), x = dx * t + dy * s, y = dy * t - dx * s, z = -0.8;
+      var dx = Math.sin(T), dy = Math.cos(T), x = dx * t + dy * s, y = dy * t - dx * s, z = -0.5;
       var c1 = orient.c1, c2 = orient.c2, c3 = orient.c3;
       var vx = c1[0] * x + c1[1] * y + c1[2] * z, vy = c2[0] * x + c2[1] * y + c2[2] * z, vz = c3[0] * x + c3[1] * y + c3[2] * z;
       var depth = -vz; if (depth < 0.15) return null;
       var W = window.innerWidth, Hh = window.innerHeight, f = (Hh / 2) / Math.tan(31 * DEG);
-      return { x: W / 2 + f * vx / depth, y: Hh / 2 - f * vy / depth };
+      var cy = Math.min(Hh / 2, card.getBoundingClientRect().top / 2 + 6);   /* centre of the part of the screen NOT covered by the card */
+      return { x: W / 2 + f * vx / depth, y: cy - f * vy / depth };
     }
     function fillPoly(pts, fill, alpha) {
       for (var i = 0; i < pts.length; i++) if (!pts[i]) return false;
@@ -714,13 +715,13 @@
       }
       if (!facingRoom) {
         for (k = 0; k < 3; k++) {
-          var t = 1.8 + k * 1.2 + (now * 0.9 % 1.2), a = 0.95 - k * 0.25;
+          var t = 2.4 + k * 1.2 + (now * 0.9 % 1.2), a = 0.95 - k * 0.25;
           var pts = [[t, -0.6], [t + 0.5, 0], [t, 0.6], [t - 0.25, 0.6], [t + 0.25, 0], [t - 0.25, -0.6]].map(function (p) { return groundPt(p[0], p[1], Tg); });
           if (fillPoly(pts, '#fde047', Math.max(.35, a))) drew = true;
         }
       }
       if (SB != null) {                                         // green arrow toward the room's side of the hallway
-        var Ts = SB - cmp.off, sp = [[1.9, -0.45], [2.35, 0], [1.9, 0.45], [1.7, 0.45], [2.1, 0], [1.7, -0.45]].map(function (p) { return groundPt(p[0], p[1], Ts); });
+        var Ts = SB - cmp.off, sp = [[2.5, -0.45], [2.95, 0], [2.5, 0.45], [2.3, 0.45], [2.7, 0], [2.3, -0.45]].map(function (p) { return groundPt(p[0], p[1], Ts); });
         fillPoly(sp, '#4ade80', 0.9);
       }
       if (!facingRoom && (!drew || Math.abs(diff) > 0.75)) {
