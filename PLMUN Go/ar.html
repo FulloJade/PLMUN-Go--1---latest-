@@ -639,6 +639,14 @@
       if (/\b(up|follow) the road\b|road up/i.test(t) && /walk (straight )?up|follow the road up|up the road/i.test(t)) return ROAD_UP;
       return null;
     }
+    /* last hallway step: the room is on one hand of the person walking ("on your RIGHT"). Returns that side as a compass bearing. */
+    function sideBearing(i) {
+      var st = steps[i]; if (!st) return null;
+      var t = st.text || '', m = t.match(/on your (LEFT|RIGHT)\b/), h = t.match(/toward the (LEFT|RIGHT) end/i);
+      if (!m || !h) return null;
+      var B = bearingDeg(i); if (B == null) return null;
+      return (((B + (m[1] === 'RIGHT' ? 90 : -90)) % 360) + 360) % 360 * DEG;
+    }
     function targetAz(i) { var d = bearingDeg(i); return d == null ? null : d * DEG; }
     /* Aim: face the way the arrow should point, tap Aim, and the compass is corrected by hand */
     function aimNow() {
@@ -694,12 +702,25 @@
       if (compassWeak()) note('Compass is not accurate. Wave your phone in a figure 8', Hh * 0.17);
       if (T == null) return;                                   // this step has no compass direction: follow the text on the card
       var diff = wrapPi(T - az), now = Date.now() / 1000, drew = false, k, Tg = T - cmp.off;
-      for (k = 0; k < 3; k++) {
-        var t = 2.0 + k * 1.3 + (now * 0.9 % 1.3), a = 0.95 - k * 0.25;
-        var pts = [[t, -0.6], [t + 0.5, 0], [t, 0.6], [t - 0.25, 0.6], [t + 0.25, 0], [t - 0.25, -0.6]].map(function (p) { return groundPt(p[0], p[1], Tg); });
-        if (fillPoly(pts, '#fde047', Math.max(.35, a))) drew = true;
+      var SB = sideBearing(i), facingRoom = false;
+      if (SB != null) {
+        var sideWord = /on your RIGHT/.test(st.text) ? 'RIGHT' : 'LEFT';
+        facingRoom = Math.abs(wrapPi(SB - az)) < 0.9 && Math.abs(diff) > 0.75;
+        if (facingRoom) note('The room is on this side. Look for its number on the door.', Hh * 0.22);
+        else note('The room is on your ' + sideWord + ' side', Hh * 0.22);
       }
-      if (!drew || Math.abs(diff) > 0.75) {
+      if (!facingRoom) {
+        for (k = 0; k < 3; k++) {
+          var t = 2.0 + k * 1.3 + (now * 0.9 % 1.3), a = 0.95 - k * 0.25;
+          var pts = [[t, -0.6], [t + 0.5, 0], [t, 0.6], [t - 0.25, 0.6], [t + 0.25, 0], [t - 0.25, -0.6]].map(function (p) { return groundPt(p[0], p[1], Tg); });
+          if (fillPoly(pts, '#fde047', Math.max(.35, a))) drew = true;
+        }
+      }
+      if (SB != null) {                                         // green arrow toward the room's side of the hallway
+        var Ts = SB - cmp.off, sp = [[1.4, -0.45], [1.85, 0], [1.4, 0.45], [1.2, 0.45], [1.6, 0], [1.2, -0.45]].map(function (p) { return groundPt(p[0], p[1], Ts); });
+        fillPoly(sp, '#4ade80', 0.9);
+      }
+      if (!facingRoom && (!drew || Math.abs(diff) > 0.75)) {
         if (Math.abs(diff) > 2.4) hint('Turn around', 0); else hint(diff > 0 ? 'Turn right' : 'Turn left', diff > 0 ? 1 : -1);
       }
     }
