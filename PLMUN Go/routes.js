@@ -554,12 +554,38 @@
     return 0.5;
   }
 
+
+  /* Directions inside Bonifacio and Del Pilar are measured as if you stand at the MAIN DOORS and face the back row:
+     "left end" is the end away from Del Pilar (Bonifacio) / the Bonifacio end (Del Pilar). A person who walks in from the
+     other side sees it differently, so say which end it is, and on which hand the room will be as they walk. */
+  var END_NOTE = { bonifacio: { left: 'the end away from Del Pilar', right: 'the Del Pilar end' },
+                   delpilar:  { left: 'the Bonifacio end', right: 'the end away from Bonifacio' } };
+  function endName(bk, d) { return d === 'up' || !END_NOTE[bk] ? '' : ' (' + END_NOTE[bk][d] + ')'; }
+  // d = which way the person walks along the hallway ('left' or 'right'); the back row is then on the opposite hand
+  function sideOf(r, d) {
+    if ((r.bk !== 'bonifacio' && r.bk !== 'delpilar') || (d !== 'left' && d !== 'right')) return '';
+    if (r.row === 'back') return d === 'left' ? 'RIGHT' : 'LEFT';
+    if (r.row === 'front') return d === 'left' ? 'LEFT' : 'RIGHT';
+    return '';
+  }
+  // "Room 201 is the 2nd room from that end, on your RIGHT, between X and Y."
+  function whereWalking(r, d) {
+    var side = sideOf(r, d);
+    if (!side || !r.row) return whereText(r);
+    var row = rowOf(r), rooms = row.filter(function (x) { return x.charAt(0) !== '#'; });
+    var posL = rooms.indexOf(r.name) + 1, n = rooms.length, k = d === 'left' ? posL : n - posL + 1;
+    var full = whereText(r), m = full.match(/(, between .*|, at the far (?:left|right) end, next to .*|\.)$/);
+    var tail = m ? m[1] : '.';
+    if (/at the far/.test(tail)) tail = tail.replace(/at the far (?:left|right) end/, 'at the very end of the hallway');
+    return r.name + ' is the ' + ordinal(k) + ' room from that end, on your ' + side + ' (' + shortRow(r) + ')' + tail;
+  }
+
   // walk from position p (0..1) to a room on its floor
   function walkTo(r, p) {
     if (!r.row) return [{ dir: 'up', text: whereText(r) }];
     var q = posOf(r), d = dirBetween(p, q);
-    var head = d === 'up' ? 'Walk straight along the hallway. ' : 'Walk toward the ' + (d === 'left' ? 'LEFT' : 'RIGHT') + ' end of the hallway. ';
-    return [{ dir: d, text: head + whereText(r) }];
+    var head = d === 'up' ? 'Walk straight along the hallway. ' : 'Walk toward the ' + (d === 'left' ? 'LEFT' : 'RIGHT') + ' end of the hallway' + endName(r.bk, d) + '. ';
+    return [{ dir: d, text: head + (d === 'up' ? whereText(r) : whereWalking(r, d)) }];
   }
 
   /* ---------------- the route builder ---------------- */
@@ -568,8 +594,8 @@
     if (a.floor === b.floor) {
       var d = dirBetween(pos, posOf(b));
       var cross = a.row !== b.row && b.row !== 'main' ? ' (it is across the hallway, on the ' + shortRow(b) + ')' : '';
-      var head = d === 'up' ? 'Walk straight along the hallway' : 'Walk toward the ' + (d === 'left' ? 'LEFT' : 'RIGHT') + ' end of the hallway';
-      return [{ dir: d, text: head + cross + '. ' + whereText(b) }];
+      var head = d === 'up' ? 'Walk straight along the hallway' : 'Walk toward the ' + (d === 'left' ? 'LEFT' : 'RIGHT') + ' end of the hallway' + endName(a.bk, d);
+      return [{ dir: d, text: head + cross + '. ' + (d === 'up' ? whereText(b) : whereWalking(b, d)) }];
     }
     var cf = changeFloor(a.bk, a.floor, pos, b.floor, true);
     return cf.steps.concat(walkTo(b, cf.pos));
