@@ -2,7 +2,11 @@
    Works with the host's "clean URLs" (about.html is served as /about) by saving every page under its clean address.
    - Pages: network first (so updates show); if the network is slow (4 s) or gone, the saved copy is used.
    - Scripts, styles and main pictures are saved on the first visit; other pictures are saved when viewed. */
-const CACHE = 'plmun-go-v27';
+HEAD
+const CACHE = 'plmun-go-v30';
+
+const CACHE = 'plmun-go-v26';
+ 2e7db4c1205072f3dd1e7911a95683f9f0a60229
 const IMG = 'plmun-go-img-v2';
 const EXT = 'plmun-go-ext-v1';          // icon fonts from the CDN
 const MAX_IMAGES = 300;                   // oldest viewed pictures are dropped first
