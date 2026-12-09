@@ -404,7 +404,7 @@
     }
 
     function setHere(r, fromCam) {
-      here = r; lastSetAt = Date.now();
+      here = r;
       anchorAz = fromCam ? azNow() : null;
       try { localStorage.setItem('plmun-here', r.name); localStorage.setItem('plmun-here-key', r.key); } catch (e) { }
       if (navigator.vibrate) navigator.vibrate(60);
@@ -449,7 +449,7 @@
     /* ---------------- marker tracking: the arrow is glued to the printed marker ---------------- */
     var markerTimer = null, mdet = null, grab = null, gctx = null, ovl = $('ovl'), octx = ovl.getContext('2d');
     var track = null;
-    var seenId = -1, seenN = 0, lastSetAt = 0;
+    var seenId = -1, seenN = 0;
     var MK = window.PLMUN_MARKERS;
 
     function sizeOverlay() {
@@ -476,14 +476,11 @@
       if (track && track.id === best.id && now - track.t < 700) {
         cs = cs.map(function (c, i) { return { x: track.corners[i].x * 0.3 + c.x * 0.7, y: track.corners[i].y * 0.3 + c.y * 0.7 }; });
       }
-      /* how big the marker looks on screen: a marker far down the hallway is small and must NOT change where you are */
-      var side = 0, q; for (q = 0; q < 4; q++) side += Math.hypot(cs[q].x - cs[(q + 1) % 4].x, cs[q].y - cs[(q + 1) % 4].y); side /= 4;
-      var big = side >= 0.2 * Math.min(window.innerWidth, window.innerHeight);
-      track = { id: best.id, corners: cs, t: now, big: big };
+      track = { id: best.id, corners: cs, t: now };
       if (best.id === seenId) seenN++; else { seenId = best.id; seenN = 1; }
       var room = BY_KEY[MK.rooms[best.id]];
-      var settled = now - lastSetAt > 8000;                      // just set by QR/search: keep it unless the marker is really close and steady
-      if (room && big && seenN >= (settled ? 4 : 8) && (!here || here.key !== room.key)) setHere(room, true);
+      if (room && seenN >= 2 && (!here || here.key !== room.key)) setHere(room, true);
+      else if (room && here && here.key === room.key && seenN >= 2 && stepIdx === 0) { var az = azNow(); if (az != null) anchorAz = az; }
     }
 
     var MS = window.PLMunMarker;
@@ -528,7 +525,7 @@
       requestAnimationFrame(drawOverlay);
       octx.clearRect(0, 0, window.innerWidth, window.innerHeight);
       if (!camOn) return;
-      if (!track || Date.now() - track.t > 600 || !track.big) { drawWorldArrow(); return; }
+      if (!track || Date.now() - track.t > 600) { drawWorldArrow(); return; }
       var H = MS.squareToQuad(track.corners), cs = track.corners, pulse = 1 + Math.sin(Date.now() / 260) * 0.05;
       function P(u, v) { return MS.applyH(H, u, v); }
       octx.lineWidth = 3; octx.strokeStyle = '#fde047'; octx.beginPath();
@@ -595,15 +592,6 @@
         }
       }
     }
-    function askMotion() {
-      try {
-        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-          var r = DeviceOrientationEvent.requestPermission(); if (r && r.catch) r.catch(function () { });
-        }
-      } catch (e) { }
-    }
-    document.addEventListener('touchend', function () { if (!orient.ok) askMotion(); }, true);
-    document.addEventListener('click', function () { if (!orient.ok) askMotion(); }, true);
     function startOrientation() {
       if (window.__orientOn) return; window.__orientOn = true;
       window.addEventListener('deviceorientationabsolute', onOrient, true);
@@ -697,15 +685,6 @@
       octx.font = '600 12px Poppins, Arial, sans-serif'; octx.textAlign = 'center'; octx.fillStyle = '#fff'; octx.shadowColor = '#000'; octx.shadowBlur = 5;
       octx.fillText(text, window.innerWidth / 2, y); octx.shadowBlur = 0;
     }
-    /* fallback: a plain arrow on the screen that follows the card's direction (used when the compass is not available) */
-    function flatArrow(st, msg) {
-      var W = window.innerWidth, cy = Math.min(window.innerHeight / 2, card.getBoundingClientRect().top / 2), pulse = 1 + Math.sin(Date.now() / 260) * 0.05;
-      glyph(st.dir, st.text).forEach(function (gl) {
-        octx.beginPath(); gl.pts.forEach(function (p, k) { var X = W / 2 + p[0] * 150 * pulse, Y = cy + p[1] * 150 * pulse; if (k) octx.lineTo(X, Y); else octx.moveTo(X, Y); });
-        octx.closePath(); octx.fillStyle = gl.fill; octx.fill(); octx.lineWidth = 4; octx.strokeStyle = '#081e42'; octx.lineJoin = 'round'; octx.stroke();
-      });
-      if (msg) note(msg, Math.max(60, cy - 110));
-    }
     function drawWorldArrow() {
       if (!dest || !steps.length || here && here.key === dest.key) return;
       var i = Math.min(stepIdx, steps.length - 1), st = steps[i], W = window.innerWidth, Hh = window.innerHeight;
@@ -716,12 +695,12 @@
         });
         return;
       }
-      if (!orient.ok) { flatArrow(st, 'Tap the screen once to turn on the compass'); return; }
+      if (!orient.ok) { note('Move your phone a little so the compass can start', Hh * 0.2); return; }
       var T = targetAz(i), az = azNow();
       if (DEBUG) note('heading ' + (az == null ? '--' : Math.round(((az / DEG) % 360 + 360) % 360)) + '\u00b0  target ' + (T == null ? '--' : Math.round(T / DEG)) + '\u00b0  ' + cmp.src + (cmp.acc != null ? ' acc ' + Math.round(cmp.acc) : ''), Hh * 0.12);
-      if (az == null) { flatArrow(st, 'Compass is not ready. Face the way you should walk and tap Aim'); return; }
+      if (az == null) { note('Compass is not ready. Face the way you should walk and tap Aim', Hh * 0.2); return; }
       if (compassWeak()) note('Compass is not accurate. Wave your phone in a figure 8', Hh * 0.17);
-      if (T == null) { flatArrow(st, ''); return; }            // this step has no compass direction: show the plain arrow
+      if (T == null) return;                                   // this step has no compass direction: follow the text on the card
       var diff = wrapPi(T - az), now = Date.now() / 1000, drew = false, k, Tg = T - cmp.off;
       var SB = sideBearing(i), facingRoom = false;
       if (SB != null) {
