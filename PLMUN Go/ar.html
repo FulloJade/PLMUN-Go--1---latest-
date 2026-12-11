@@ -679,12 +679,38 @@
       return null;
     }
     /* last hallway step: the room is on one hand of the person walking ("on your RIGHT"). Returns that side as a compass bearing. */
-    function sideBearing(i) {
+    function handFor(i) {
       var st = steps[i]; if (!st) return null;
       var t = st.text || '', m = t.match(/on your (LEFT|RIGHT)\b/), h = t.match(/toward the (LEFT|RIGHT) end/i);
-      if (!m || !h) return null;
+      if (!h) return null;
+      if (m) return m[1];
+      /* Rizal and the Student Center have one line of rooms. The rooms are on the far side from the entrance, so walking
+         toward the LEFT end puts them on your RIGHT, and toward the RIGHT end on your LEFT. */
+      if (dest && dest.row === 'main' && t.indexOf(dest.name) !== -1) return h[1].toUpperCase() === 'LEFT' ? 'RIGHT' : 'LEFT';
+      return null;
+    }
+    function sideBearing(i) {
+      var hand = handFor(i); if (!hand) return null;
       var B = bearingDeg(i); if (B == null) return null;
-      return (((B + (m[1] === 'RIGHT' ? 90 : -90)) % 360) + 360) % 360 * DEG;
+      return (((B + (hand === 'RIGHT' ? 90 : -90)) % 360) + 360) % 360 * DEG;
+    }
+    /* seconds of plain yellow arrows before the green "room is here" arrow: a rough walking time to the door */
+    var stepClock = { steps: null, i: -1, t: 0 };
+    function waitFor(i) {
+      try {
+        if (!dest || !dest.row) return 4;
+        var row = L.BUILDINGS[dest.bk].floors[dest.floor][dest.row].filter(function (x) { return x.charAt(0) !== '#'; });
+        var n = row.length, p = row.indexOf(dest.name); if (n < 2 || p < 0) return 4;
+        var start = 0.5, j, t;
+        for (j = i - 1; j >= 0; j--) {
+          t = steps[j].text || '';
+          if (/^Walk to the .*stairs/i.test(t)) {
+            start = /far left end|LEFT stairs/.test(t) ? 0 : /far right end|RIGHT stairs/.test(t) ? 1 : 0.5; break;
+          }
+        }
+        var meters = Math.abs(p / (n - 1) - start) * (n - 1) * 5;           // about 5 metres per room
+        return Math.min(40, Math.max(4, (meters - 4) / 1.1));
+      } catch (e) { return 4; }
     }
     function targetAz(i) { var d = bearingDeg(i); return d == null ? null : d * DEG; }
     /* Aim: face the way the arrow should point, tap Aim, and the compass is corrected by hand */
@@ -758,12 +784,15 @@
       if (compassWeak()) note('Compass is not accurate. Wave your phone in a figure 8', Hh * 0.17);
       if (T == null) { phoneChevrons(st); return; }            // no compass bearing for this step: chevrons along the way the phone faces
       var diff = wrapPi(T - az), now = Date.now() / 1000, drew = false, k, Tg = T - cmp.off;
-      var SB = sideBearing(i), facingRoom = false;
+      var SB = sideBearing(i), facingRoom = false, showGreen = false;
+      if (stepClock.steps !== steps || stepClock.i !== i) { stepClock.steps = steps; stepClock.i = i; stepClock.t = Date.now(); }
       if (SB != null) {
-        var sideWord = /on your RIGHT/.test(st.text) ? 'RIGHT' : 'LEFT';
+        var sideWord = handFor(i);
         facingRoom = Math.abs(wrapPi(SB - az)) < 0.9 && Math.abs(diff) > 0.75;
+        showGreen = facingRoom || (Date.now() - stepClock.t) / 1000 >= waitFor(i);
         if (facingRoom) note('The room is on this side. Look for its number on the door.', Hh * 0.22);
-        else note('The room is on your ' + sideWord + ' side', Hh * 0.22);
+        else if (showGreen) note('The room is on your ' + sideWord + ' side', Hh * 0.22);
+        else note('Keep walking along the hallway. The room will be on your ' + sideWord + ' side', Hh * 0.22);
       }
       if (!facingRoom) {
         for (k = 0; k < 3; k++) {
@@ -772,7 +801,7 @@
           if (fillPoly(pts, '#fde047', Math.max(.35, a))) drew = true;
         }
       }
-      if (SB != null) {                                         // green arrow toward the room's side of the hallway
+      if (SB != null && showGreen) {                            // green arrow toward the room's side of the hallway
         var Ts = SB - cmp.off, sp = [[1.4, -0.45], [1.85, 0], [1.4, 0.45], [1.2, 0.45], [1.6, 0], [1.2, -0.45]].map(function (p) { return groundPt(p[0], p[1], Ts); });
         fillPoly(sp, '#4ade80', 0.9);
       }
