@@ -665,11 +665,45 @@
       }
       return bk;
     }
+    /* ---- walking inside a Bonifacio / Del Pilar hallway: where the person stands and where the next stop is ----
+       A spot is { bk, row: 'front'|'back', pos: 0..1 } (0 = LEFT end, 1 = RIGHT end). */
+    function spotOf(room) {
+      if (!room || !room.row || room.row === 'main' || !IN_DIR[(L.BUILDINGS[room.bk] || {}).name]) return null;
+      var arr = L.BUILDINGS[room.bk].floors[room.floor][room.row];
+      return { bk: room.bk, row: room.row, pos: arr.length > 1 ? room.idx / (arr.length - 1) : 0.5 };
+    }
+    function doorsSpot(bk) {
+      var f = L.BUILDINGS[bk].floors[1].front, k = f.indexOf('#doors');
+      return { bk: bk, row: 'front', pos: k < 0 || f.length < 2 ? 0.5 : k / (f.length - 1) };
+    }
+    function startSpot(i) {
+      if (i === 0) return spotOf(here);
+      var prev = (steps[i - 1] && steps[i - 1].text) || '', m = prev.match(/^Enter the (Bonifacio|Del Pilar) Building/);
+      if (m) { var key = m[1] === 'Bonifacio' ? 'bonifacio' : 'delpilar'; return doorsSpot(key); }
+      return null;
+    }
+    function goalSpot(t, bk) {
+      var m = t.match(/^Walk to the stairs at the (far left end|far right end|middle) of the (front|back) row/i);
+      if (m) return { bk: bk, row: m[2].toLowerCase(), pos: /left/.test(m[1]) ? 0 : /right/.test(m[1]) ? 1 : 0.5 };
+      if (/^Walk to the main doors of the (Bonifacio|Del Pilar) Building/i.test(t)) return doorsSpot(bk);
+      return null;
+    }
+    function hallBearing(a, g, i) {
+      var D = IN_DIR[L.BUILDINGS[a.bk].name], along = (g.pos - a.pos) * 45;      // metres along the hallway, + = toward the RIGHT end
+      var alongDir = along > 0 ? D.right : D.left, crossDir = g.row === 'back' ? D.enter : (D.enter + 180) % 360;
+      if (a.row === g.row) return Math.abs(along) < 1.5 ? null : alongDir;
+      if (Math.abs(along) < 2) return crossDir;                                  // almost straight across
+      /* the stop is on the other row AND further along: first walk along the hallway to be level with it, then cross */
+      var secs = Math.max(2.5, Math.abs(along) / 1.1 * 0.8), el = stepClock.steps === steps && stepClock.i === i ? (Date.now() - stepClock.t) / 1000 : 0;
+      return el < secs ? alongDir : crossDir;
+    }
     /* the real compass bearing (degrees) the person must walk for step i, or null when a compass arrow does not apply */
     function bearingDeg(i) {
       var st = steps[i]; if (!st || st.dir === 'arrive' || isVertical(st)) return null;
       var t = st.text || '', m;
       if ((m = t.match(/(?:LEFT|RIGHT)\s*\((east|west|north|south)\)/i)) || (m = t.match(/\bFace (NORTH|SOUTH|EAST|WEST)\b/i))) return SCHEM[m[1].toLowerCase()];
+      var a0 = startSpot(i), g0 = a0 && goalSpot(t, a0.bk);
+      if (a0 && g0) { var hb = hallBearing(a0, g0, i); if (hb != null) return hb; }
       if (/^Enter the /i.test(t)) { var b0 = (t.match(/^Enter the ([A-Za-z ]+? Building)/) || [])[1]; return IN_DIR[b0] ? IN_DIR[b0].enter : null; }
       if ((m = t.match(/(?:far|toward the) (LEFT|RIGHT) end/i))) { var d0 = IN_DIR[bkAt(i)]; return d0 ? d0[m[1].toLowerCase()] : null; }
       if (/^Leave the Student Center\. The Covered Court/i.test(t)) return 91;          // gym main entrance faces west, so you walk east across the road
