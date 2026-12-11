@@ -13,6 +13,7 @@
   'use strict';
 
   var KEY_HERE = 'plmun-here';
+  var KEY_HERE_KEY = 'plmun-here-key';          // shared with ar.html so the AR guide starts from the same place
   var KEY_LOG = 'plmun-log';
 
   var store = {
@@ -41,7 +42,15 @@
       return exact || R.resolve(name);
     }
 
-    function getHere() { return findRoom(store.get(KEY_HERE)); }
+    /* the AR guide saves the exact room too (plmun-here-key), so rooms with the same name in two buildings stay apart */
+    function getHere() {
+      var k = store.get(KEY_HERE_KEY);
+      if (k && R && R.rooms) {
+        var m = R.rooms.filter(function (r) { return r.lay && r.lay.key === k; })[0];
+        if (m) return m;
+      }
+      return findRoom(store.get(KEY_HERE));
+    }
 
     var pill = el('div', 'here-pill'); pill.hidden = true;
     document.body.appendChild(pill);
@@ -87,6 +96,7 @@
 
     function setHere(room) {
       store.set(KEY_HERE, room.name);
+      if (room.lay && room.lay.key) store.set(KEY_HERE_KEY, room.lay.key); else store.del(KEY_HERE_KEY);
       paintPill();
       var f = document.getElementById('route-from');
       if (f) { f.value = String(room.id); f.dispatchEvent(new Event('change')); }
@@ -94,7 +104,7 @@
 
     pill.addEventListener('click', function (e) {
       if (e.target.closest('.here-change')) { fillPicker(); modal.hidden = false; }
-      if (e.target.closest('.here-x')) { store.del(KEY_HERE); paintPill(); }
+      if (e.target.closest('.here-x')) { store.del(KEY_HERE); store.del(KEY_HERE_KEY); paintPill(); }
     });
     modal.addEventListener('click', function (e) {
       if (e.target === modal || e.target.closest('.here-cancel')) modal.hidden = true;
@@ -119,6 +129,7 @@
     })();
 
     if (R && R.rooms) paintPill();
+    window.addEventListener('storage', function (e) { if ((e.key === KEY_HERE || e.key === KEY_HERE_KEY) && R && R.rooms) paintPill(); });
 
     /* ================= 2. TYPO-FRIENDLY SEARCH ================= */
     var EXTRA_WORDS = ('clinic library registrar cashier treasury cafeteria canteen restroom comfort president admission admissions ' +
