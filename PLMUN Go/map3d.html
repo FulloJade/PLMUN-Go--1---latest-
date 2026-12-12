@@ -611,9 +611,29 @@
       return { x: st.x, z: hz };
     }
     function routePoints(a, b) {
-      var pts = [], na = L.nodeOf(a), nb = L.nodeOf(b), A = roomXZ(a), Bz = roomXZ(b);
-      if (a.bk !== 'campus') pts.push(P(A.x, A.z, a.floor)); else pts.push({ x: A.x, y: 0.6, z: A.z });
-      var cur = { x: A.x, z: A.z };
+      var A = roomXZ(a), Bz = roomXZ(b), pts = [P(A.x, A.z, a.floor)], cur = { x: A.x, z: A.z };
+      var node = function (r) { return r.bk === 'campus' ? (r.name === 'Main Gate' ? 'gate' : 'court') : (r.bk === 'bonifacio' || r.bk === 'delpilar') ? 'mainadmin' : r.bk; };
+      var na = node(a), nb = node(b);
+      var dp1Pub = { 'University Cafeteria (Emerald Hall)': 1, 'Student CR': 1 };
+      var isDp1Rest = function (r) { return r && r.bk === 'delpilar' && r.floor === 1 && !dp1Pub[r.name]; };
+      var bypassDp1 = !L.stepFree && (
+        (a.bk === 'bonifacio' && b.bk === 'delpilar' && b.floor === 1 && !isDp1Rest(b)) ||
+        (a.bk === 'delpilar' && a.floor === 1 && !isDp1Rest(a) && b.bk === 'bonifacio') ||
+        (a.bk === 'delpilar' && a.floor === 1 && b.bk === 'delpilar' && b.floor === 1 && isDp1Rest(a) !== isDp1Rest(b))
+      );
+
+      if (bypassDp1) {
+        cur = inside(pts, a.bk, cur, a.floor, 1);
+        var dxA = doorsX(a.bk), hzA = hallZ(a.bk);
+        pts.push(P(cur.x, hzA, 1)); pts.push(P(dxA, hzA, 1));
+        pts.push({ x: dxA, y: 0.5, z: 30.8 });
+        var dxB = doorsX(b.bk), hzB = hallZ(b.bk);
+        pts.push({ x: dxB, y: 0.5, z: 30.8 });
+        pts.push(P(dxB, hzB, 1));
+        cur = inside(pts, b.bk, { x: dxB, z: hzB }, 1, b.floor);
+        pts.push(P(cur.x, hzB, b.floor)); pts.push(P(Bz.x, hzB, b.floor)); pts.push(P(Bz.x, Bz.z, b.floor));
+        return pts;
+      }
 
       if (a.bk === b.bk && a.bk !== 'campus') {
         cur = inside(pts, a.bk, cur, a.floor, b.floor);

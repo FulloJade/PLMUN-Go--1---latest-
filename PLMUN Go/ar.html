@@ -706,7 +706,7 @@
       if (a0 && g0) { var hb = hallBearing(a0, g0, i); if (hb != null) return hb; }
       if (/^Enter the /i.test(t)) { var b0 = (t.match(/^Enter the ([A-Za-z ]+? Building)/) || [])[1]; return IN_DIR[b0] ? IN_DIR[b0].enter : null; }
       if ((m = t.match(/(?:far|toward the) (LEFT|RIGHT) end/i))) { var d0 = IN_DIR[bkAt(i)]; return d0 ? d0[m[1].toLowerCase()] : null; }
-      if (/^Leave the Student Center\. The Covered Court/i.test(t)) return 91;          // gym main entrance faces west, so you walk east across the road
+      if (/walkway in front of Bonifacio and Del Pilar/i.test(t)) return st.dir === 'right' ? WALKWAY_N : (WALKWAY_N + 180) % 360;      if (/^Leave the Student Center\. The Covered Court/i.test(t)) return 91;          // gym main entrance faces west, so you walk east across the road
       if (/^Leave the Covered Court\/Gym toward the road/i.test(t)) return 275;         // Student Center entrance, measured 275
       if (/\b(down|along) the road\b|to the main gate/i.test(t) && /walk down|follow the road down|down the road/i.test(t)) return (ROAD_UP + 180) % 360;
       if (/\b(up|follow) the road\b|road up/i.test(t) && /walk (straight )?up|follow the road up|up the road/i.test(t)) return ROAD_UP;

@@ -589,7 +589,21 @@
   }
 
   /* ---------------- the route builder ---------------- */
+  var DP1_PUBLIC = { 'University Cafeteria (Emerald Hall)': 1, 'Student CR': 1 };
+  function isDp1Restricted(r) { return r && r.bk === 'delpilar' && r.floor === 1 && !DP1_PUBLIC[r.name]; }
+
+  function dp1OutdoorBypass(a, b) {
+    var out = [];
+    if (a.bk !== 'campus') out = out.concat(leaveBuilding(a));
+    out.push({ dir: a.bk === 'delpilar' ? 'left' : 'right', text: 'Walk outside along the walkway in front of Bonifacio and Del Pilar (do not pass through the Del Pilar 1st-floor executive offices).' });
+    if (b.bk !== 'campus') out = out.concat(enterBuilding(b));
+    return out;
+  }
+
   function sameBuilding(a, b) {
+    if (!ACC && a.bk === 'delpilar' && a.floor === 1 && b.floor === 1 && isDp1Restricted(a) !== isDp1Restricted(b)) {
+      return dp1OutdoorBypass(a, b);
+    }
     var pos = posOf(a);
     if (a.floor === b.floor) {
       var d = dirBetween(pos, posOf(b));
@@ -602,6 +616,12 @@
   }
 
   function mainAdmin(a, b) {            // Bonifacio (left) and Del Pilar (right) are ONE connected building
+    // Prevent non-step-free routes from cutting through the restricted Del Pilar 1F executive offices
+    if (!ACC && ((a.bk === 'bonifacio' && b.bk === 'delpilar' && b.floor === 1 && !isDp1Restricted(b)) ||
+                 (a.bk === 'delpilar' && a.floor === 1 && !isDp1Restricted(a) && b.bk === 'bonifacio') ||
+                 (a.bk === 'delpilar' && a.floor === 1 && b.bk === 'delpilar' && b.floor === 1 && isDp1Restricted(a) !== isDp1Restricted(b)))) {
+      return dp1OutdoorBypass(a, b);
+    }
     var out = [], fromAdmin = a.bk === 'delpilar';
     var crossF = b.floor <= maxFloor(a.bk) ? b.floor : maxFloor(a.bk);
     var cf = changeFloor(a.bk, a.floor, posOf(a), crossF, true);
