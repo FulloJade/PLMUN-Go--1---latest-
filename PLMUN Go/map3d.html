@@ -23,6 +23,7 @@
     #floors { top: 100px; }
     .panel { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(8,30,66,.96); border-radius: 20px 20px 0 0; padding: 10px 14px 14px; z-index: 6; max-height: 52vh; overflow-y: auto; box-shadow: 0 -6px 24px rgba(0,0,0,.4); }
     .panel.min .body { display: none; }
+    html.ios-kb .panel { max-height: 44dvh; padding-bottom: 10px; }
     .grab { display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: 700; padding: 2px 0 6px; }
     .grab small { font-weight: 500; opacity: .7; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -1038,6 +1039,7 @@
 (function combos() {
       var sug = $('sug'), cur = null, items = [], hi = 0;
       var isMobile = window.matchMedia('(pointer: coarse)').matches || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       var defaultPh = { from: 'From: where are you?', to: 'To: where to?' };
 
       function plain(t) { return String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
@@ -1065,13 +1067,33 @@
         var vw = vv ? vv.width : window.innerWidth;
         var vTop = vv ? vv.offsetTop : 0;
         var b = inp.parentElement.getBoundingClientRect();
+        var w = Math.min(Math.max(b.width, 280), vw - 16);
+        sug.style.width = w + 'px';
+        sug.style.left = Math.max(8, Math.min(b.left, vw - w - 8)) + 'px';
+
+        if (isIOS) {
+          var topSafe = Math.max(12, vTop + 12);
+          var below = (vTop + vh) - b.bottom - 10;
+          var above = b.top - topSafe - 6;
+          var up = above >= below || below < 130;
+          var space = up ? above : below;
+          var h = Math.max(80, Math.min(Math.round(vh * 0.45), space));
+          sug.style.maxHeight = h + 'px';
+          if (up) {
+            sug.style.bottom = 'auto';
+            sug.style.top = Math.max(topSafe, b.top - Math.min(sug.scrollHeight || h, h) - 6) + 'px';
+          } else {
+            sug.style.bottom = 'auto';
+            sug.style.top = (b.bottom + 4) + 'px';
+          }
+          return;
+        }
+
+        // Original Android / Desktop behavior (unchanged)
         var topSafe = vTop + 56;
         var below = (vTop + vh) - b.bottom - 10;
         var above = b.top - topSafe - 8;
         var up = above >= below || below < 130;
-        var w = Math.min(Math.max(b.width, 280), vw - 16);
-        sug.style.width = w + 'px';
-        sug.style.left = Math.max(8, Math.min(b.left, vw - w - 8)) + 'px';
         var space = up ? above : below;
         var h = Math.max(80, Math.min(Math.round(vh * 0.55), space));
         sug.style.maxHeight = h + 'px';
@@ -1110,6 +1132,10 @@
         if (cur) resetInputState(cur);
         sug.hidden = true;
         cur = null;
+        if (isIOS) {
+          document.documentElement.classList.remove('ios-kb');
+          $('panel').style.bottom = '0px';
+        }
       }
       function pick(i) {
         var r = items[i]; if (!r || !cur) return;
@@ -1150,14 +1176,13 @@
           if (!isMobile) return;
           e.stopPropagation();
           if (cur !== id || sug.hidden) {
-            // 1st tap: input stays disabled so iOS NEVER opens the keyboard
             openBrowseMode();
           } else if (inp.disabled) {
-            // 2nd tap: enable input and focus synchronously inside the click gesture so iOS opens the keyboard
             setLockedMobile(inp, false);
             inp.placeholder = 'Type room or building...';
             inp.focus();
-            setTimeout(function () { if (cur === id) place(inp); }, 250);
+            setTimeout(function () { if (cur === id) reposition(); }, 250);
+            if (isIOS) setTimeout(function () { if (cur === id) reposition(); }, 400);
           }
         });
 
@@ -1177,7 +1202,6 @@
         });
       });
 
-      // Close dropdown if the user taps anywhere outside the inputs or dropdown
       document.addEventListener('pointerdown', function (e) {
         if (!cur || sug.hidden) return;
         if (sug.contains(e.target) || $('from-q').parentElement.contains(e.target) || $('to-q').parentElement.contains(e.target)) return;
@@ -1186,7 +1210,21 @@
 
       sug.addEventListener('mousedown', function (e) { if (e.target.closest('li')) e.preventDefault(); });
       sug.addEventListener('click', function (e) { var li = e.target.closest('li[data-i]'); if (li) pick(parseInt(li.getAttribute('data-i'), 10)); });
-      function reposition() { if (cur) place($(cur + '-q')); }
+      function reposition() {
+        if (isIOS && window.visualViewport) {
+          var vv = window.visualViewport;
+          var panel = $('panel');
+          var kbOpen = (window.innerHeight - vv.height) > 120;
+          document.documentElement.classList.toggle('ios-kb', kbOpen);
+          if (kbOpen) {
+            var bottomGap = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
+            panel.style.bottom = bottomGap + 'px';
+          } else {
+            panel.style.bottom = '0px';
+          }
+        }
+        if (cur) place($(cur + '-q'));
+      }
       window.addEventListener('resize', reposition);
       if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', reposition);
