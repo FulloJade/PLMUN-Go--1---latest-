@@ -61,17 +61,18 @@
       '<h3>📍 Where are you right now?</h3>' +
       '<p>Search or pick the place nearest to you. Directions will start from here.</p>' +
       '<input type="search" id="here-search" class="here-search" placeholder="🔍 Search room, office, or building…" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;margin-bottom:8px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;">' +
-      '<select id="here-select"></select>' +
+      '<div id="here-results" style="max-height:220px;overflow-y:auto;border:1px solid #cbd5e1;border-radius:10px;text-align:left;background:#fff;margin-bottom:10px;"></div>' +
       '<div class="here-actions"><button type="button" class="here-save">Set my location</button>' +
       '<button type="button" class="here-cancel">Cancel</button></div></div>';
     document.body.appendChild(modal);
     var hereSearch = $('#here-search', modal);
-    var hereSel = $('#here-select', modal);
+    var hereResults = $('#here-results', modal);
+    var selectedRoomId = '';
 
     function fillPicker(filterText) {
       if (!R || !R.rooms) return;
       var q = (filterText || '').toLowerCase().trim();
-      var groups = {}, order = [], totalMatches = 0, firstMatchId = '';
+      var groups = {}, order = [], firstMatchId = '';
 
       R.rooms.forEach(function (r) {
         var label = r.name + (r.floor ? ' · ' + r.floor + 'F' : '');
@@ -79,23 +80,27 @@
         if (q && hay.indexOf(q) === -1) return;
 
         if (!groups[r.buildingName]) { groups[r.buildingName] = []; order.push(r.buildingName); }
-        groups[r.buildingName].push({ id: r.id, label: label });
+        groups[r.buildingName].push({ id: String(r.id), label: label });
         if (!firstMatchId) firstMatchId = String(r.id);
-        totalMatches++;
       });
 
-      var html = '<option value="">' + (q ? (totalMatches ? 'Choose from ' + totalMatches + ' match' + (totalMatches > 1 ? 'es' : '') + '…' : 'No matching places found') : 'Choose a place…') + '</option>';
+      if (!order.length) {
+        selectedRoomId = '';
+        hereResults.innerHTML = '<div style="padding:12px;color:#64748b;font-size:13px;text-align:center;">No matching places found</div>';
+        return;
+      }
+
+      if (q) selectedRoomId = firstMatchId;
+
+      var html = '';
       order.forEach(function (b) {
-        html += '<optgroup label="' + esc(b) + '">';
+        html += '<div style="padding:6px 12px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#475569;background:#f8fafc;border-bottom:1px solid #e2e8f0;position:sticky;top:0;">' + esc(b) + '</div>';
         groups[b].forEach(function (item) {
-          html += '<option value="' + item.id + '">' + esc(item.label) + '</option>';
+          var isSel = item.id === selectedRoomId;
+          html += '<button type="button" class="here-opt" data-id="' + item.id + '" style="display:block;width:100%;text-align:left;padding:9px 14px;border:0;border-bottom:1px solid #f1f5f9;background:' + (isSel ? '#e0f2fe' : '#fff') + ';color:#0f172a;font-size:14px;font-weight:' + (isSel ? '600' : '400') + ';cursor:pointer;">' + esc(item.label) + '</button>';
         });
-        html += '</optgroup>';
       });
-      hereSel.innerHTML = html;
-
-      // Auto-select the top match while typing so pressing Enter or "Set my location" works right away
-      if (q && firstMatchId) hereSel.value = firstMatchId;
+      hereResults.innerHTML = html;
     }
 
     hereSearch.addEventListener('input', function () {
@@ -105,9 +110,20 @@
     hereSearch.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
-        var r = roomById(parseInt(hereSel.value, 10));
+        var r = roomById(parseInt(selectedRoomId, 10));
         if (r) { setHere(r); modal.hidden = true; }
       }
+    });
+
+    hereResults.addEventListener('click', function (e) {
+      var btn = e.target.closest('.here-opt');
+      if (!btn) return;
+      selectedRoomId = btn.getAttribute('data-id');
+      hereResults.querySelectorAll('.here-opt').forEach(function (elBtn) {
+        var active = elBtn.getAttribute('data-id') === selectedRoomId;
+        elBtn.style.background = active ? '#e0f2fe' : '#fff';
+        elBtn.style.fontWeight = active ? '600' : '400';
+      });
     });
 
     function paintPill() {
@@ -133,6 +149,7 @@
     pill.addEventListener('click', function (e) {
       if (e.target.closest('.here-change')) {
         hereSearch.value = '';
+        selectedRoomId = '';
         fillPicker('');
         modal.hidden = false;
       }
@@ -141,7 +158,7 @@
     modal.addEventListener('click', function (e) {
       if (e.target === modal || e.target.closest('.here-cancel')) modal.hidden = true;
       if (e.target.closest('.here-save')) {
-        var r = roomById(parseInt(hereSel.value, 10));
+        var r = roomById(parseInt(selectedRoomId, 10));
         if (r) { setHere(r); modal.hidden = true; }
       }
     });
